@@ -1,114 +1,88 @@
-# oh-my-scene
+<div align="center">
+  <img src="icons/icon.png" width="76" height="76" alt="">
+  <h1>oh-my-scene</h1>
+  <p><strong>让 AI 为《骑马与砍杀：战团》布景</strong></p>
+  <p>你说想法，Agent 动手。打开桌面预览，走进场景，满意后再应用。</p>
+  <p>
+    <a href="https://openbrfstudio.okethan.com/oh-my-scene/"><b>官网实景</b></a> ·
+    <a href="https://openbrfstudio.okethan.com/oh-my-scene/#download"><b>下载试用</b></a> ·
+    <a href="https://openbrfstudio.okethan.com/oh-my-scene/prompt.txt">Agent 提示词</a> ·
+    <a href="docs/README.en.md">English</a>
+  </p>
+</div>
 
-在游戏外布置《骑马与砍杀：战团》的场景。Agent 通过命令行查询和修改 SCO，作者在独立桌面应用里看效果。无需启动游戏或打开浏览器。
+## 从一座桥，到一座城
 
-> 把江户街道两侧各摆四盏石灯，别挡住入口。先让我走一遍看看。
+> 保留木桥和三个出生点。桥头开两排店铺，湖边建码头，山顶放天守。主路给行人和马匹留出来。
 
-Agent 查找街道、道具和入口，试排两列石灯，在写入前生成一份可以打开的 3D 方案。确认方案后才写入原场景，保留可撤销的备份。
+在《维新之岚》的这次布景中，**Codex 用约 30 分钟**，围绕原有木桥搭起了一座城下町。城里有 **138 处建筑、4 座城门**，三个出生点都留在原位。
 
-## 作者怎样验收
+| 布景前 | 布景后 |
+| :---: | :---: |
+| [![南街原景，一条土路通往木桥](docs/images/street-before.webp)](https://openbrfstudio.okethan.com/oh-my-scene/#compare) | [![南街同一机位，町屋沿街排开，山城出现在桥的另一头](docs/images/street-after.webp)](https://openbrfstudio.okethan.com/oh-my-scene/#compare) |
+| [![全城原景，山坡、湖泊和几条土路](docs/images/town-before.webp)](https://openbrfstudio.okethan.com/oh-my-scene/#compare) | [![同一高度鸟瞰商街、寺院、山城和外墙](docs/images/town-after.webp)](https://openbrfstudio.okethan.com/oh-my-scene/#compare) |
 
-- **打开就看**　双击 oh-my-scene，打开 MOD 目录，搜索地名或场景 ID。也可以让 Agent 直接打开指定场景。新方案默认对准改动，原场景与方案共用镜头。普通室外快照打开看全景，有入口的室内优先从入口看。
-- **走进场景**　点「漫游」从入口或选择的位置进入。拖动环顾，滚轮前进后退，WASD 平移，Q/E 升降。退出会回到之前的观察位置。室内的外部视角会剖去上部，便于俯视室内。
-- **截图反馈**　点中目标，再点「截图」。原始 PNG 内有精确选点和镜头，底部也印有场景、版本和定位信息。只发截图不会附带完整方案和写入令牌。没有选点时只记录视角。
-- **复制 Agent 提示词**　启动页和场景窗口的按钮复制同一份使用说明和本机程序路径，不带 MOD、当前场景、镜头或选点。把提示词粘贴给能运行本机命令的 Agent，之后直接描述需求。要指定位置时再发定位截图。
-- **读取当前场景**　Agent 用 `current` 查看最近激活且已载入 MOD 的窗口。切换「原场景 / 草稿」时，对象统计和清单同步切换。窗口更新时在用户目录 `.cache/oh-my-scene/windows` 暂存场景记录，退出后查询忽略已失效的记录。离线 HTML 不参与窗口查询。
-- **按需检查**　展开右上角的检查可以定位对象。图层里可显示入口、通道、寻路面、变更、隐藏对象和缺失模型的占位标记。
+[拖动分界线看四组同机位对比 →](https://openbrfstudio.okethan.com/oh-my-scene/#compare)
 
-## 一个窗口看多个方案
+## 下载试用
 
-同一场景可以开多份草稿。点「＋」打开另一个场景，或在「草稿与历史」里另存一份。每个标签保留自己的视角。关闭标签、退出应用后仍能从历史重新打开。看中某一版时切到「草稿」，点「应用草稿」，核对目标和版本后确认。
-
-让多个 Agent 各自记住一份草稿 ID。每次保存后，前台标签自动刷新，后台更新只点亮标记。保存只修改用户目录中的 `~/.local/share/oh-my-scene/workbench`，可用 `OH_MY_SCENE_HOME` 隔离。磁盘版本改变后，其他基于旧版本的方案会暂停应用，需要重新核对。
-
-```sh
-oh-my-scene draft new scn_gekokujo_bridge_1 --name "桥头市集" --open
-oh-my-scene draft show ID
-oh-my-scene draft save ID --version 1 --request @plan.json
-oh-my-scene draft inspect ID --kind entry
-oh-my-scene mesh --tab ID --from-entry 0 --to-entries 1,2 --collision
-```
-
-替换示例中的 ID、版本和入口编号。每次保存会重新校验原场景版本和草稿版本。仅修改本地 JSON 不会刷新界面，需要调用 `draft save`。
-
-## 构建与安装
-
-准备 Rust、Node.js、npm 和当前平台的 Tauri 2 桌面构建环境。
-
-```sh
-git clone https://github.com/zhangzhao-gg/oh-my-scene.git
-cd oh-my-scene
-```
-
-所有命令都在本仓库根目录执行。首次运行先安装锁定的依赖。
-
-```sh
-npm ci
-npm start
-```
-
-| 任务 | 命令 | 产物 |
-| --- | --- | --- |
-| 构建桌面应用与命令行 | `npm run build` | `target/release/oh-my-scene`（Windows 为 `.exe`） |
-| 生成当前平台安装包 | `npm run package` | `target/release/bundle/` |
-| macOS 仅构建应用 | `npm run package:app` | `target/release/bundle/macos/oh-my-scene.app` |
-| 仅构建命令行 | `cargo build --release --locked --no-default-features` | 同名可执行文件，含离线 HTML 导出 |
-
-桌面窗口与 PNG 导出需要 WebGL 2。构建命令行版也要先运行 `npm ci`。查看器和 Agent 说明已打包到程序中，运行时无需 Node.js。开发检查见[协作规范](AGENTS.md)。
-
-将可执行文件放入 PATH，或使用 macOS 应用内的 `Contents/MacOS/oh-my-scene`。运行 `oh-my-scene skill` 获取内嵌说明，也可以把 [SKILL.md](agent/SKILL.md) 放进 Agent 的 oh-my-scene 技能目录。
-
-### 从旧版继续工作
-
-oh-my-scene 已从 OpenBRF Studio 拆分，场景所需的只读 BRF 与 DDS 代码来自原项目的 `ba8a062`，在 [src/assets](src/assets/AGENTS.md) 独立维护。构建和运行都无需安装或克隆 OpenBRF Studio。沿用原有应用标识、命令名、草稿目录和 MOD 内的备份路径。使用相同用户及相同的 `OH_MY_SCENE_HOME` 配置即可继续原来的草稿，无需导出导入。
-
-## 在 MOD 根目录试用
-
-```sh
-oh-my-scene list 江户
-oh-my-scene inspect scn_town_1_center --kind entry --number 0
-oh-my-scene probe scn_town_1_center --points '[[139,315],[139,286]]'
-oh-my-scene view scn_town_1_center --focus 31
-oh-my-scene view scn_town_1_center --focus 31 --out bridge.png
-oh-my-scene locate bridge.png
-```
-
-可用 `--module "MOD 目录"` 指定其他项目，必要时加 `--game "战团本体目录"`。示例场景和名称取自《维新之岚》，其他 MOD 以查询结果为准。命令输出 JSON，业务错误写入标准错误并返回非零退出码。`view` 默认打开一个标签。`--out` 单独使用只导出新文件，支持 PNG 或显式指定 `.html` 的离线快照，后者含简化的模型与贴图。加 `--open` 可同时打开桌面窗口。
-
-| 任务 | 命令 |
+| 0.1.0 预览版 | 启动方式 |
 | --- | --- |
-| 读取桌面当前场景或完整对象清单 | `current` 或 `current --objects`，全部标签用 `tabs` |
-| 读取全部 SCO 或额外检查固定地形 | `check` 或 `check --terrain` |
-| 找道具或植被 | `catalog lantern` |
-| 查询指定半径内的对象 | `inspect SCENE --near 139 315 10` |
-| 查询桥模型的各层高度 | `probe SCENE 139.357 285.644 --model 31` |
-| 查询室内地板及顶面 | `probe SCENE 0 10 --model interior` |
-| 对准指定记录或使用简图 | `view SCENE --focus 31` 或 `view SCENE --map-only` |
-| 试摆并打开验收窗口 | `edit SCENE --request @plan.json --open` |
-| 读取原始截图中的选点 | `locate 图片.png`，若图片被重新压缩，可按底部编号和坐标查询 |
-| 直接打开当前 MOD 的场景列表 | `browse` |
-| 预览恢复 | `undo SCENE` |
+| [Windows x64 · ZIP](https://openbrfstudio.okethan.com/downloads/oh-my-scene/oh-my-scene-windows-x64.zip) | 完整解压，保留同目录下的 DLL，双击 `oh-my-scene.exe`。需要 WebView2。交叉编译，尚未在 Windows 实机验证。 |
+| [macOS · Apple 芯片 · ZIP](https://openbrfstudio.okethan.com/downloads/oh-my-scene/oh-my-scene-macos-arm64.zip) | 解压，将 `oh-my-scene.app` 移到「应用程序」。已在 Apple 芯片 Mac 验证，本地签名，未经 Apple 公证。 |
 
-[Agent 调用说明](agent/SKILL.md) 包含查询参数、布置示例、写入和撤销流程。检查报告用于判断悬空、浸水、坡度、通路、入口净空和静态模型穿插。明确的 XYZ 会保留原点，默认 XY 会拒绝水下落点。批量布置中任何一个落点解析失败都会取消整批。
+[SHA-256 校验值](https://openbrfstudio.okethan.com/downloads/oh-my-scene/SHA256SUMS.txt) · [从源码构建](docs/guide.md#构建与安装)
 
-## 高度和水面从哪里来
+1. **打开场景**。在 oh-my-scene 选择含 `module.ini` 的 MOD 根目录，搜索地名或场景 ID。
+2. **把提示词发给 Agent**。点「复制 Agent 提示词」，粘贴给能运行本机命令的 Codex 等助手。应用会附上程序路径。没有打开应用时也可以用[官网通用提示词](https://openbrfstudio.okethan.com/oh-my-scene/prompt.txt)。
+3. **先做一份草稿**。把下面这段话发给它，再切换「原场景 / 草稿」看效果。
 
-地形码提供基础起伏和河床，SCO 保存局部高度增量、地表笔刷和寻路面。工具在 Rust 中生成固定地形并叠加手工改动，给查看器和命令行输出同一份三角网。地表材质、三角面切分、静态植被与光照属于工具的近似预览。室内、随机地形、未声明场景和网格尺寸不符时不给出虚构的地面高度，仍可查询已知模型或寻路面。
+```text
+先看我正在打开的场景，找一段入口附近的主路。
+在独立草稿里沿路摆四盏本 MOD 已有的灯，避开路口和出生点。
+保存后打开给我看，告诉我还有哪些地方需要检查。先别写入游戏。
+```
 
-| 高度 | 用法 |
+想改某个地方，先点中它，再点「截图」，把导出的原始 PNG 发给 Agent。它可以读出场景、镜头和选点。满意后点「应用草稿」并确认，程序会先备份再写入。
+
+## 一个 Agent，一份草稿
+
+让三个 Agent 在同一张地图上分别做商街、山城和寻路方案。每份草稿占一个标签，Agent 一保存，窗口就自动刷新。关掉窗口，草稿和历史仍保存在本机。
+
+[![桌面预览中的桥头商街、山城与湖港、主路寻路三个标签，当前显示过桥的寻路网格](docs/images/drafts.webp)](https://openbrfstudio.okethan.com/oh-my-scene/#agents)
+
+**三份草稿并行保存，合计 1,509 条操作，实测约 0.52 秒。** 应用一份后，其他基于旧场景的草稿需要重新核对，系统不会自动合并。
+
+<details>
+<summary>查看测试方法和原始耗时</summary>
+
+Apple M4，oh-my-scene 0.1.0。三个 CLI 进程同时调用 `draft save`，向同一场景的三个独立草稿分别提交 392、557、560 条操作。预热一轮后，五轮耗时为 465、479、524、520、518 毫秒，中位数 518 毫秒。计时从发起并行保存到三个进程全部返回，包含校验和本地存稿，不含模型推理、渲染和应用到游戏的时间。
+
+上方约 30 分钟为作者提供的城下町案例用时。其他场景的耗时取决于模型、资源、硬件和修改轮次。
+
+</details>
+
+## 还能让 AI 做什么
+
+| 任务 | 直接告诉 Agent |
 | --- | --- |
-| 地面 | 地表三角面上的高度，含水下河床 |
-| 河面 | 生成河面默认采用本机 macOS 版观察值 −0.30 米，按地面裁出水域。用 `--water-level -0.5` 指定本次实测水位 |
-| 场景表水位 | 单独保留 `scenes.txt` 声明值，例如 −100，不自动替代估算河面 |
-| 寻路面 | 角色通行参考，同一位置可能有多层 |
-| 模型面 | 按记录号或 `interior` 做竖直取样，包含桥下结构、桌面、地板和房顶。多层时指定 `near_z` |
+| 挖地造山 | 抬高北坡，削平山顶，给天守留出平地。沿山脚画一条土路。 |
+| 布寻路网格 | 把桥面接到两岸的网格，分别检查步兵和骑兵能否通过。 |
+| 设点位 | 在南门内侧新增一个面朝木桥的出生点，保留其他编号。 |
+| 造景 | 两岸各排四间町屋，每四家选一家摆摊，桥面保持畅通。 |
 
-河面高度没有在 Windows、WSE2 或动态脚本环境中逐场景确认。数据参考 [Swyter 的 SCO 二进制模板](https://github.com/Swyter/mab-tools/blob/master/mab_sco_file.bt)、[SceneObj 格式说明](https://mbmodwiki.github.io/SceneObj) 和 [地形码字段](https://github.com/Swyter/mab-tools/blob/master/terrain.html)。地形生成算法和兼容所需的置换、梯度数值参考 [cmpxchg8b 和 Swyter 的 TerrainGen](https://github.com/Swyter/warband-terraingen) 的 41e2218 版本，Rust 实现无外部生成器依赖。开发时对照 138 个不同地形码的 4,094,252 个基础高度，最大绝对差低于 0.000003 米。该对照仅覆盖基础高度，不代表游戏内最终渲染精度。
+## 给开发者和 Agent
 
-## 写入边界
+```sh
+oh-my-scene skill
+oh-my-scene current
+oh-my-scene tabs
+```
 
-- 读取 SCO v2 至 v4 和只含入口记录的旧式无头表。可编辑有完整寻路段的 v4 SCO 内的道具、植被、入口、通道、固定地形和 AI 寻路网格，可移动现有物品。未涉及的段保留原字节。
-- `create scn_new` 建空文件，`--from SCENE` 克隆。确认后只新建 SCO，不覆盖，不自动注册到场景表，不支持通过 undo 删除。无需修改 BRF、物品表或脚本。
-- 计划使用原场景记录号。只在定义唯一的情况下按名称解析过期编号。复制沿用当前表编号，原件保持不变。单独修复原编号须明确请求 `reindex`。
-- 默认只生成计划。确认令牌绑定目标路径、定义表、原始版本与目标字节。写入前加锁、复读，备份到 MOD 的 `.oh-my-scene`（只有旧 `.scene-agent` 目录时沿用它），在 SceneObj 内原子替换。撤销按当前内容匹配备份。请勿与游戏编辑器同时写入。
-- 图层可显示 BRF 静态碰撞体，开启「漫游避障」限制自由镜头穿墙。球和胶囊用保守包围盒。寻路重建以单层地表和桥面为基础，无法保留多层手工网格。连通性按坡度、共享边宽和可选静态采样估计。布局提示另按静态首帧模型、方向包围盒和入口净空估算。游戏物理碰撞体、脚本、实际通行、动态效果和特殊着色仍需进游戏验证。
+用 `current` 确认当前窗口和场景。多个 Agent 工作时固定各自的草稿 ID，按版本保存。完整请求格式见 [Agent 调用说明](agent/SKILL.md)，包括地形笔刷、寻路网格、场景创建、备份和撤销。
+
+- **使用条件**　自备游戏、MOD 和可访问本机终端的 AI 助手。查看器使用 WebGL 2，程序没有内置 AI 模型。
+- **编辑范围**　写入支持寻路段完整的 v4 SCO。创建或克隆只生成场景文件，场景表和脚本由作者维护。
+- **验收边界**　地形、水面与静态碰撞属于预览。实际通行、任务逻辑和动态效果仍需进游戏验证。
+
+[使用手册](docs/guide.md) · [提交问题](https://github.com/zhangzhao-gg/oh-my-scene/issues) · [OpenBRF Studio 模型与贴图工具](https://openbrfstudio.okethan.com/) · 反馈 QQ 1730239726

@@ -4,6 +4,7 @@
 
 ## 仓库地图
 
+- [docs/](docs/AGENTS.md) 中英文入口共用的实景对比、桌面草稿和详细使用手册。
 - [src/](src/AGENTS.md) 解析场景、只读资源和地形，提供 CLI、草稿、寻路、预览、备份与撤销。
 - [viewer/](viewer/AGENTS.md) 桌面窗口与离线 HTML 共用的视口。只有桌面端可以确认应用草稿。
 - [agent/](agent/AGENTS.md) 命令行与两个复制入口内嵌的唯一 Agent 说明。
@@ -13,7 +14,7 @@
 - `Cargo.toml`、`Cargo.lock` 定义二进制、构建入口、桌面特性和 Rust 依赖。
 - `package.json`、`package-lock.json` 固定前端工具、Three.js 和本地打包命令。
 - `tauri.conf.json` 定义应用标识、窗口、离线策略和各平台打包参数，在首次打包前生成桌面资源。
-- `README.md` 说明作者验收、Agent 调用、安装与数据边界。
+- `README.md` 通过桥梁改造案例介绍试用下载、并行草稿和 Agent 调用。
 - `.gitignore` 排除游戏资产、本地状态、依赖与构建产物。
 
 ## 协作与数据边界
@@ -34,6 +35,8 @@ npm run build
 ```
 
 ## 变更记录
+
+2026-12-25 首页以桥畔城下町实景和并行保存测试为例，下载指向独立的官网产品页。新案例保留同一机位和测试口径。
 
 2026-12-25 从 OpenBRF Studio 拆出独立仓库。保留原场景目录及更名前 Scene Agent 的五次提交，原提交号记录在提交说明中。独立构建从拆分提交开始支持。
 
