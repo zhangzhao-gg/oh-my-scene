@@ -1,0 +1,35 @@
+<!--
+ [INPUT]: 构建脚本、样式、只读场景数据
+ [OUTPUT]: 无服务的本地 HTML 查看器
+ [POS]: Scene Agent 空间查看与验收
+ [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
+-->
+<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<title>Scene Agent</title>
+<style>/*STYLE*/</style>
+<header><b><span>◈</span> Scene Agent</b><code id="scene"></code><small>只读快照</small></header>
+<main>
+<section id="viewport">
+<div class="bar"><button id="all">全景</button><button id="top">俯视</button><button id="focus">定位</button></div>
+<div id="compare" hidden><button id="before">原场景</button><button id="after">方案预览</button></div>
+<p id="hint">左键旋转　·　右键平移　·　滚轮缩放　·　点击查看</p>
+</section>
+<aside>
+<h2>场景概览</h2>
+<p id="stats"></p>
+<div id="changes" hidden><select id="changed" aria-label="查看变更"></select></div>
+<select id="entries" aria-label="定位入口"></select>
+<h2>当前选择</h2>
+<div id="detail">点击场景中的标记或模型，查看坐标和编号。</div>
+<button id="copy">复制给 Agent</button><textarea id="manual" hidden readonly aria-label="手动复制"></textarea>
+<h2>显示图层</h2><div id="layers"></div>
+<div class="note" id="notice"></div>
+<details><summary>资源提示</summary><pre id="warnings"></pre></details>
+</aside></main>
+<script id="payload" type="application/json">/*DATA*/</script>
+<script>/*
+/*LICENSE*/
+*/
+/*SCRIPT*/</script></html>

@@ -1,0 +1,133 @@
+/*
+ * [INPUT]: 只读快照、目标字节、可选的计划令牌
+ * [OUTPUT]: 差异摘要或原子替换后的状态与备份路径
+ * [POS]: 唯一 SCO 写入口，撤销也需预览和确认
+ * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
+ */
+use crate::project::{Project, Snapshot, hash, regular};
+use crate::sco::Scene;
+use anyhow::{Context, Result, ensure};
+use serde_json::{Value, json};
+use std::{
+    fs,
+    io::Write,
+    path::{Path, PathBuf},
+};
+use tempfile::NamedTempFile;
+
+fn history(p: &Project) -> PathBuf {
+    p.root.join(".scene-agent")
+}
+fn backup_name(p: &Project, s: &Snapshot, data: &[u8]) -> PathBuf {
+    history(p).join(format!("{}.backup", hash(&[s.name.as_bytes(), data])))
+}
+fn existing(dir: &Path) -> Result<()> {
+    ensure!(dir.symlink_metadata()?.is_dir(), "备份目录不能是符号链接");
+    Ok(())
+}
+pub fn previous(p: &Project, s: &Snapshot) -> Result<Vec<u8>> {
+    existing(&history(p)).context("没有可用备份")?;
+    let file = backup_name(p, s, &s.data);
+    regular(&file).context("当前场景没有对应备份")?;
+    let raw = fs::read(&file)?;
+    let (header, data) = raw.split_at_checked(64).context("备份损坏")?;
+    ensure!(
+        header == hash(&[s.name.as_bytes(), &s.data, data]).as_bytes(),
+        "备份校验失败"
+    );
+    Scene::parse(data)?;
+    Ok(data.to_vec())
+}
+
+pub fn temp(path: &Path, data: &[u8]) -> Result<NamedTempFile> {
+    let mut file = NamedTempFile::new_in(path.parent().context("缺少父目录")?)?;
+    file.write_all(data)?;
+    file.as_file().sync_all()?;
+    Ok(file)
+}
+fn lock(p: &Project) -> Result<fs::File> {
+    let dir = history(p);
+    if !dir.try_exists()? {
+        fs::create_dir(&dir)?;
+    }
+    existing(&dir)?;
+    let file = dir.join("write.lock");
+    if file.try_exists()? {
+        regular(&file)?;
+    }
+    let f = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(file)?;
+    f.try_lock().context("另一个场景写入尚未完成")?;
+    Ok(f)
+}
+fn commit(p: &Project, s: &Snapshot, data: &[u8], undo: bool) -> Result<PathBuf> {
+    let _guard = lock(p)?;
+    let current = Project::open(&p.root)?.load(&s.name)?;
+    ensure!(
+        current.path == s.path && current.revision == s.revision,
+        "写入前场景或定义已改变"
+    );
+    let staging = temp(&s.path, data)?;
+    staging
+        .as_file()
+        .set_permissions(s.path.metadata()?.permissions())?;
+    let backup = backup_name(p, s, data);
+    let mut saved = hash(&[s.name.as_bytes(), data, &s.data]).into_bytes();
+    saved.extend(&s.data);
+    let file = if undo {
+        ensure!(previous(p, s)? == data, "撤销目标已变化");
+        let copy = tempfile::Builder::new()
+            .prefix("before-undo-")
+            .suffix(".sco.bak")
+            .tempfile_in(history(p))?;
+        let (mut f, path) = copy.keep()?;
+        f.write_all(&s.data)?;
+        f.sync_all()?;
+        path
+    } else {
+        if backup.try_exists()? {
+            regular(&backup)?;
+        }
+        temp(&backup, &saved)?.persist(&backup)?;
+        backup
+    };
+    let fresh = Project::open(&p.root)?.load(&s.name)?;
+    ensure!(
+        fresh.path == s.path && fresh.revision == s.revision,
+        "写入前文件或定义已改变，取消"
+    );
+    staging.persist(&s.path)?;
+    Ok(file)
+}
+pub fn transaction(
+    p: &Project,
+    s: &Snapshot,
+    data: &[u8],
+    undo: bool,
+    apply: Option<&str>,
+) -> Result<Value> {
+    ensure!(data != s.data, "无变更");
+    ensure!(
+        data.len() <= 64 * 1024 * 1024 - 64 && s.data.len() <= 64 * 1024 * 1024 - 64,
+        "文件过大"
+    );
+    let action = if undo { "undo" } else { "edit" };
+    let token = hash(&[
+        action.as_bytes(),
+        s.path.as_os_str().as_encoded_bytes(),
+        s.revision.as_bytes(),
+        data,
+    ]);
+    let mut result = json!({"scene":s.name,"action":action,"revision":s.revision,"applied":false,
+        "token":token,"before":s.scene.objects.len(),"after":Scene::parse(data)?.objects.len()});
+    if let Some(confirmation) = apply {
+        ensure!(confirmation == token, "令牌不匹配，请重新生成计划");
+        let backup = commit(p, s, data, undo)?;
+        result["backup"] = json!(backup);
+        result["applied"] = json!(true);
+        result["revision"] = json!(hash(&[p.digest.as_bytes(), s.name.as_bytes(), data]));
+    }
+    Ok(result)
+}
