@@ -1,25 +1,44 @@
-# oh-my-scene/
-> L2 | 父级 [项目规范](../AGENTS.md)
+# oh-my-scene 协作规范
 
-- `Cargo.toml` 独立 Rust 二进制，Tauri 2 桌面和可裁剪 CLI，复用上级只读资源库。
-- `Cargo.lock` 固定本工具编译依赖。
-- `tauri.conf.json` 独立窗口、资源边界、应用标识和打包配置。
-- [icons/](icons/AGENTS.md) 同系列桌面图标。
-- `build.rs` 用根目录的 esbuild 在构建期打包离线查看器。
-- `README.md` 说明构建、读写边界与验证。
-- `SKILL.md` 桌面与 CLI 共享的 Agent 使用契约与请求示例。
-- [src/](src/AGENTS.md) 多草稿、场景创建和克隆、寻路拓扑、地形、水深与碰撞面采样、空间检查、计划和事务。
-- [viewer/](viewer/AGENTS.md) 多标签桌面验收、受控应用与只读离线快照，支持漫游、对照和复制落点，无本地服务。
-- [tests/](tests/AGENTS.md) Rust 合成文件端到端验证与 Node 离线三角网取点测试。
+为《骑马与砍杀：战团》的场景作者和本机 Agent 提供独立工具。Rust 负责数据与事务，Tauri 2 管理多标签桌面，Three.js 绘制预览。应用标识和用户工作簿路径与迁移前一致。
 
-2026-12-25 地形、寻路、碰撞和对象共用版本化草稿。创建与克隆单独确认。
+## 仓库地图
 
-2026-12-24 主窗口恢复多个草稿，CLI 以标签 ID 和版本保存。用户在窗口确认后应用。
+- [src/](src/AGENTS.md) 解析场景、只读资源和地形，提供 CLI、草稿、寻路、预览、备份与撤销。
+- [viewer/](viewer/AGENTS.md) 桌面窗口与离线 HTML 共用的视口。只有桌面端可以确认应用草稿。
+- [agent/](agent/AGENTS.md) 命令行与两个复制入口内嵌的唯一 Agent 说明。
+- [tools/](tools/AGENTS.md) 在本仓库构建桌面和离线资源，运行时无需 Node。
+- [icons/](icons/AGENTS.md) 应用图标及源文件。
+- [tests/](tests/AGENTS.md) 临时 MOD、会话与查看器回归测试。
+- `Cargo.toml`、`Cargo.lock` 定义二进制、构建入口、桌面特性和 Rust 依赖。
+- `package.json`、`package-lock.json` 固定前端工具、Three.js 和本地打包命令。
+- `tauri.conf.json` 定义应用标识、窗口、离线策略和各平台打包参数。
+- `README.md` 说明作者验收、Agent 调用、安装与数据边界。
+- `.gitignore` 排除游戏资产、本地状态、依赖与构建产物。
 
-2026-12-24 启动页与场景内复制同一份通用提示词，`current` 单独读取活跃窗口。截图和离线快照不携带程序路径。
+## 协作与数据边界
 
-2026-12-24 独立打包 Tauri，复用视口与快照。原始 PNG 可交给 CLI 定位。
+- 本仓库从 main 开发。开工前检查 git status -sb，改动后核对暂存差异。目录和接口变化同步维护模块说明、文件头、README 与 Agent 指令。
+- 默认只读。Agent 以固定标签 ID 和版本保存草稿。只有针对已预览方案的明确确认才允许写入指定 MOD 的 SceneObj。写入前检查版本、加锁并备份。创建场景绝不覆盖。游戏本体、BRF、DDS 和脚本只读。
+- 资源解析局限在 src/assets，复用本仓库中的实现。禁止依赖工作区相邻目录、全局 npm 包或个人路径。测试用临时 MOD 和隔离的 OH_MY_SCENE_HOME，不写入真实存档。游戏资源、草稿、本机目录和打包产物不入库。
+- 从根目录执行以下检查。桌面变更还需要对照独立构建的窗口与命令行，核对标签、截图和应用确认边界。
 
-2026-12-24 只读窗口默认聚焦结果，Agent 共用地表查询、落点和风险报告。写入仍须确认。
+```sh
+npm ci
+npm test
+cargo fmt --check
+cargo test --locked --no-default-features
+cargo test --locked --features custom-protocol
+cargo clippy --locked --features custom-protocol --all-targets -- -D warnings
+npm run build
+```
+
+## 变更记录
+
+2026-12-25 从 OpenBRF Studio 拆出独立仓库。保留原场景目录及更名前 Scene Agent 的五次提交，原提交号记录在提交说明中。独立构建从拆分提交开始支持。
+
+2026-12-25 同一场景可开多份草稿，地形、寻路、碰撞、对象共享版本与预览。创建和克隆单独确认。
+
+2026-12-24 Tauri 桌面和 CLI 共用 Agent 说明，支持截图定位、当前窗口查询、只读漫游及受控写入。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md

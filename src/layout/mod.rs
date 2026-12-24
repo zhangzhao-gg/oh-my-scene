@@ -1,5 +1,5 @@
 /*
- * [INPUT]: 项目、场景和可选的本体目录
+ * [INPUT]: assets 只读资源索引、项目、场景和可选的本体目录
  * [OUTPUT]: 复用目录索引的场景快照 World、本体和水位参数、对象模型、模型采样、落点与复核
  * [POS]: 查询、预览与布置使用同一份只读坐标和 BRF 索引
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
@@ -9,13 +9,13 @@ mod model;
 mod placement;
 mod review;
 
+use crate::assets::Catalog;
 use crate::{
     project::{Project, Snapshot},
     sco::Object,
     terrain::Landscape,
 };
 pub use model::Model;
-use openbrf_studio::Catalog;
 pub use placement::Position;
 pub use review::{Review, review};
 use std::path::Path;
@@ -69,9 +69,7 @@ impl<'a> World<'a> {
     }
     pub fn model<'b>(&'b self, o: &Object) -> Option<(&'b str, bool)> {
         if o.kind == "item" {
-            let items = &self.catalog.as_ref()?.roster.items;
-            let item = items.iter().find(|i| i.id.eq_ignore_ascii_case(&o.name))?;
-            return Some((&item.models.first()?.name, false));
+            return Some((self.catalog.as_ref()?.item_mesh(&o.name)?, false));
         }
         let d = self.project.definition(o.kind, &o.name)?;
         let variant = if o.kind == "flora" {
@@ -87,7 +85,7 @@ impl<'a> World<'a> {
         };
         self.catalog
             .as_ref()
-            .map(|c| c.roster.mesh_parts(name))
+            .map(|c| c.mesh_parts(name))
             .unwrap_or_default()
     }
 }

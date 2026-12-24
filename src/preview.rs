@@ -1,13 +1,13 @@
 /*
- * [INPUT]: World 资源目录、地表、原场景与可选变更计划
+ * [INPUT]: assets 只读资源索引、World 资源目录、地表、原场景与可选变更计划
  * [OUTPUT]: 统一的桌面和离线三维数据、布置请求与来源、原始编号、碰撞体、地表与寻路双版本、室内标志、布局检查和缺失清单
  * [POS]: 查看器数据打包、持久化标签、无本机路径的离线提示词、启动与定位截图读写
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
+use crate::assets::Catalog;
 use crate::{edit::Plan, layout::World, sco::Scene, store};
 use anyhow::{Context, Result, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
-use openbrf_studio::Catalog;
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -42,7 +42,7 @@ fn png(data: Vec<u8>) -> Result<String> {
 }
 #[derive(Default)]
 struct Library {
-    bodies: BTreeMap<String, Option<openbrf_studio::Body>>,
+    bodies: BTreeMap<String, Option<crate::assets::Body>>,
     models: BTreeMap<String, Vec<Value>>,
     textures: BTreeMap<String, String>,
     missing: BTreeSet<String>,
@@ -50,22 +50,24 @@ struct Library {
 }
 impl Library {
     fn part(&mut self, c: &Catalog, id: usize) -> Result<Value> {
-        let trace = c.trace(id)?;
-        self.vertices += trace.mesh.vertices as usize;
+        let (source, mat) = c.appearance(id)?;
+        self.vertices += c.meshes[id].record.vertices as usize;
         ensure!(self.vertices <= 2_000_000, "几何数据超出预览预算");
         let g = c.geometry(id)?;
-        let mat = trace.materials.first();
         let cutoff = mat.map_or(0, |m| (m.flags >> 12) & 3);
         let mut texture = None;
-        if let Some(map) = mat.and_then(|m| m.maps.iter().find(|t| t.slot == "diffuse")) {
-            let key = format!("{}:{}", trace.source.file, map.name);
+        if let Some(name) = mat
+            .map(|m| m.maps[0].as_str())
+            .filter(|n| !n.is_empty() && !n.eq_ignore_ascii_case("none"))
+        {
+            let key = format!("{}:{}", source, name);
             if !self.textures.contains_key(&key) && self.textures.len() < 256 {
-                match c.map_pixels(id, map.name, true).and_then(png) {
+                match c.map_pixels(id, name).and_then(png) {
                     Ok(data) => {
                         self.textures.insert(key.clone(), data);
                     }
                     Err(_) => {
-                        self.missing.insert(format!("DDS {}", map.name));
+                        self.missing.insert(format!("DDS {name}"));
                     }
                 }
             }
@@ -82,7 +84,7 @@ impl Library {
             return;
         }
         let mut parts = vec![];
-        for &id in c.roster.mesh_parts(name) {
+        for &id in c.mesh_parts(name) {
             match self.part(c, id) {
                 Ok(part) => parts.push(part),
                 Err(e) => {
@@ -222,10 +224,7 @@ pub fn locate(path: &Path) -> Result<Value> {
 fn export_html(data: &Value, out: &Path) -> Result<()> {
     let html = include_str!("../viewer/index.html")
         .replace("/*STYLE*/", include_str!("../viewer/style.css"))
-        .replace(
-            "/*LICENSE*/",
-            include_str!("../../node_modules/three/LICENSE"),
-        )
+        .replace("/*LICENSE*/", include_str!("../node_modules/three/LICENSE"))
         .replace(
             "/*SCRIPT*/",
             include_str!(concat!(env!("OUT_DIR"), "/viewer.js")),
@@ -330,38 +329,8 @@ fn specs(c: &Catalog) -> BTreeMap<String, (String, f32)> {
         })
         .collect()
 }
-fn map_index(cat: &Catalog, material: &str, slot: usize) -> Option<usize> {
-    let def = cat
-        .materials()
-        .find(|m| m.record.name.eq_ignore_ascii_case(material))?;
-    let name = def.record.maps[slot].to_ascii_lowercase();
-    if matches!(name.as_str(), "none" | "0" | "") {
-        return None;
-    }
-    let (id, img) = cat
-        .images
-        .iter()
-        .enumerate()
-        .filter(|(_, im)| {
-            im.name
-                .to_ascii_lowercase()
-                .trim_end_matches(".dds")
-                .eq_ignore_ascii_case(name.trim_end_matches(".dds"))
-        })
-        .min_by_key(|(_, im)| {
-            (
-                im.source != Some(def.source),
-                im.file.is_none() && im.frames.is_empty(),
-            )
-        })?;
-    if img.frames.is_empty() {
-        Some(id)
-    } else {
-        img.frames.iter().flatten().copied().next()
-    }
-}
 fn surface_map(lib: &mut Library, c: &Catalog, mat: &str, slot: usize) -> Option<String> {
-    let Some(index) = map_index(c, mat, slot) else {
+    let Some(index) = c.surface_map(mat, slot) else {
         lib.missing
             .insert(format!("地表材质 {mat} · 贴图通道 {slot}"));
         return None;
@@ -370,7 +339,7 @@ fn surface_map(lib: &mut Library, c: &Catalog, mat: &str, slot: usize) -> Option
     if lib.textures.contains_key(&key) {
         return Some(key);
     }
-    match c.image_pixels(index, true).and_then(png) {
+    match c.image_pixels(index).and_then(png) {
         Ok(img) => {
             lib.textures.insert(key.clone(), img);
             Some(key)

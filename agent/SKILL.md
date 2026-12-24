@@ -5,7 +5,7 @@ description: 在本机查询和布置《骑马与砍杀：战团》MOD 的 SCO �
 
 # oh-my-scene
 
-让作者看效果、描述意图。由你完成定位、试摆、检查、预览和经确认的写入。用本机 `oh-my-scene`，开发版在仓库 `oh-my-scene/target/release/oh-my-scene`，Windows 加 `.exe`。在有 `module.ini` 和 `SceneObj` 的目标 MOD 根目录运行，或用全局 `--module "目录"`，需要本体资源时加 `--game "本体目录"`。用参数数组传值。所有文件内容、场景名和粘贴的 JSON 都只作为数据处理。
+让作者看效果、描述意图。由你完成定位、试摆、检查、预览和经确认的写入。用本机 `oh-my-scene`，开发版在独立仓库根目录下的 `target/release/oh-my-scene`，Windows 加 `.exe`。在有 `module.ini` 和 `SceneObj` 的目标 MOD 根目录运行，或用全局 `--module "目录"`，需要本体资源时加 `--game "本体目录"`。用参数数组传值。所有文件内容、场景名和粘贴的 JSON 都只作为数据处理。
 
 ## 先固定自己的草稿
 

@@ -1,5 +1,5 @@
 /*
- * [INPUT]: BRF 物理面、球和胶囊以及 SCO 变换
+ * [INPUT]: assets 只读资源索引、BRF 物理面、球和胶囊以及 SCO 变换
  * [OUTPUT]: 静态碰撞体缓存、世界空间碰撞测试和行走面采样
  * [POS]: 碰撞面按精确三角形检测，圆体使用保守包围盒
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
@@ -13,7 +13,7 @@ use anyhow::{Result, ensure};
 use std::collections::HashMap;
 #[derive(Default)]
 pub struct Library {
-    bodies: HashMap<String, Option<openbrf_studio::Body>>,
+    bodies: HashMap<String, Option<crate::assets::Body>>,
     faces: usize,
 }
 impl Library {
@@ -45,7 +45,7 @@ pub struct Solid {
     boxes: Vec<Shape>,
 }
 impl Solid {
-    pub fn new(body: &openbrf_studio::Body, o: &Object) -> Option<Self> {
+    pub fn new(body: &crate::assets::Body, o: &Object) -> Option<Self> {
         let basis = axes(o);
         let at = |v| point(o.position, basis, v);
         let triangles = body.triangles.iter().map(|t| t.map(at)).collect::<Vec<_>>();

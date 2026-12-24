@@ -1,6 +1,6 @@
 # oh-my-scene
 
-在游戏外布置《骑马与砍杀：战团》的场景。Agent 通过命令行查询和修改 SCO，作者在独立桌面应用里看效果。沿用 OpenBRF Studio 的 Tauri 2 封装和只读 BRF 资源库，不需要打开浏览器、启动游戏或运行常驻服务。
+在游戏外布置《骑马与砍杀：战团》的场景。Agent 通过命令行查询和修改 SCO，作者在独立桌面应用里看效果。无需启动游戏或打开浏览器。
 
 > 把江户街道两侧各摆四盏石灯，别挡住入口。先让我走一遍看看。
 
@@ -33,20 +33,34 @@ oh-my-scene mesh --tab ID --from-entry 0 --to-entries 1,2 --collision
 
 ## 构建与安装
 
-在仓库根目录执行，需 Rust、Node.js 和 npm。
+准备 Rust、Node.js、npm 和当前平台的 Tauri 2 桌面构建环境。
+
+```sh
+git clone https://github.com/zhangzhao-gg/oh-my-scene.git
+cd oh-my-scene
+```
+
+所有命令都在本仓库根目录执行。首次运行先安装锁定的依赖。
 
 ```sh
 npm ci
-cd oh-my-scene
-cargo build --release --features custom-protocol --locked
-cargo test --locked
-cargo clippy --locked --all-targets -- -D warnings
-node --test tests/viewer.test.js
+npm start
 ```
 
-在 `oh-my-scene/` 运行 `../node_modules/.bin/tauri build --ci -- --locked` 打包。macOS 仅构建应用可在 `--ci` 后添加 `--bundles app`。桌面窗口和 PNG 导出需要 WebGL 2。纯命令行可用 `cargo build --release --no-default-features --locked`，保留查询、计划、写入、撤销、读取定位图及显式 HTML 导出。
+| 任务 | 命令 | 产物 |
+| --- | --- | --- |
+| 构建桌面应用与命令行 | `npm run build` | `target/release/oh-my-scene`（Windows 为 `.exe`） |
+| 生成当前平台安装包 | `npm run package` | `target/release/bundle/` |
+| macOS 仅构建应用 | `npm run package:app` | `target/release/bundle/macos/oh-my-scene.app` |
+| 仅构建命令行 | `cargo build --release --locked --no-default-features` | 同名可执行文件，含离线 HTML 导出 |
 
-将 `target/release/oh-my-scene` 放入 PATH，Windows 使用 `oh-my-scene.exe`。把 [SKILL.md](SKILL.md) 放进 Agent 的 oh-my-scene 技能目录，或运行 `oh-my-scene skill` 获取内嵌说明。查看器与使用说明随二进制一起构建。
+桌面窗口与 PNG 导出需要 WebGL 2。构建命令行版也要先运行 `npm ci`。查看器和 Agent 说明已打包到程序中，运行时无需 Node.js。开发检查见[协作规范](AGENTS.md)。
+
+将可执行文件放入 PATH，或使用 macOS 应用内的 `Contents/MacOS/oh-my-scene`。运行 `oh-my-scene skill` 获取内嵌说明，也可以把 [SKILL.md](agent/SKILL.md) 放进 Agent 的 oh-my-scene 技能目录。
+
+### 从旧版继续工作
+
+oh-my-scene 已从 OpenBRF Studio 拆分，场景所需的只读 BRF 与 DDS 代码来自原项目的 `ba8a062`，在 [src/assets](src/assets/AGENTS.md) 独立维护。构建和运行都无需安装或克隆 OpenBRF Studio。沿用原有应用标识、命令名、草稿目录和 MOD 内的备份路径。使用相同用户及相同的 `OH_MY_SCENE_HOME` 配置即可继续原来的草稿，无需导出导入。
 
 ## 在 MOD 根目录试用
 
@@ -75,7 +89,7 @@ oh-my-scene locate bridge.png
 | 直接打开当前 MOD 的场景列表 | `browse` |
 | 预览恢复 | `undo SCENE` |
 
-[Agent 调用说明](SKILL.md) 包含查询参数、布置示例、写入和撤销流程。检查报告用于判断悬空、浸水、坡度、通路、入口净空和静态模型穿插。明确的 XYZ 会保留原点，默认 XY 会拒绝水下落点。批量布置中任何一个落点解析失败都会取消整批。
+[Agent 调用说明](agent/SKILL.md) 包含查询参数、布置示例、写入和撤销流程。检查报告用于判断悬空、浸水、坡度、通路、入口净空和静态模型穿插。明确的 XYZ 会保留原点，默认 XY 会拒绝水下落点。批量布置中任何一个落点解析失败都会取消整批。
 
 ## 高度和水面从哪里来
 

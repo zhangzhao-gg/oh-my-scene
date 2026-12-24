@@ -1,0 +1,15 @@
+/target/
+/dist/
+/gen/
+/node_modules/
+/.local/
+.env
+.DS_Store
+.idea/
+.vscode/
+*.log
+*.[bB][rR][fF]
+*.[dD][dD][sS]
+*.[sS][cC][oO]
+.oh-my-scene/
+.scene-agent/

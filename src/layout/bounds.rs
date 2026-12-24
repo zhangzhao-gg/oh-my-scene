@@ -1,12 +1,12 @@
 /*
- * [INPUT]: BRF 首帧分件包围盒、面索引与 SCO 的 XYZ 基向量
+ * [INPUT]: assets 只读资源索引、BRF 首帧分件包围盒、面索引与 SCO 的 XYZ 基向量
  * [OUTPUT]: 世界坐标变换、底座高度、分离轴检测与三角面复核和寻路净空
  * [POS]: 离线几何检查，不依赖渲染器或物理引擎
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 use super::World;
+use crate::assets::Geometry;
 use crate::sco::{Object, Vec3};
-use openbrf_studio::Geometry;
 use std::collections::BTreeMap;
 
 fn dot(a: Vec3, b: Vec3) -> f32 {

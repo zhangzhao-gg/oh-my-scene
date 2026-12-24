@@ -2334,7 +2334,7 @@ dependencies = [
  "anyhow",
  "base64 0.23.1",
  "clap",
- "openbrf-studio",
+ "encoding_rs",
  "png",
  "rfd",
  "serde",
@@ -2343,6 +2343,8 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tempfile",
+ "texpresso",
+ "zune-jpeg",
 ]
 
 [[package]]
@@ -2356,22 +2358,6 @@ name = "once_cell_polyfill"
 version = "1.70.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
-
-[[package]]
-name = "openbrf-studio"
-version = "0.2.0"
-dependencies = [
- "anyhow",
- "clap",
- "encoding_rs",
- "png",
- "serde",
- "serde_json",
- "sha2",
- "tempfile",
- "texpresso",
- "zune-jpeg",
-]
 
 [[package]]
 name = "option-ext"

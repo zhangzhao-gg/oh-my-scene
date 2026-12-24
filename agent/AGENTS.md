@@ -1,0 +1,8 @@
+# agent/
+> L2 | 父级 [协作规范](../AGENTS.md)
+
+- `SKILL.md` 定义外部 Agent 的命令、操作与写入边界，src/main.rs 内嵌正文供 CLI 和桌面复制。
+
+2026-12-25 提示词随独立仓库维护，保留 oh-my-scene 命令名。
+
+[PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md

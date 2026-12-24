@@ -3,24 +3,26 @@ name = "oh-my-scene"
 version = "0.1.0"
 edition = "2024"
 publish = false
-description = "Read-only Warband scene viewer and local scene tools"
+build = "tools/build.rs"
+description = "Warband scene drafts, 3D review and agent tools"
 
 [dependencies]
-openbrf-studio = {path = "..", default-features = false}
 anyhow = "1"
 base64 = "0.23"
-clap = {version = "4.5", features = ["derive"] }
-serde = {version = "1", features = ["derive"] }
+clap = { version = "4.5", features = ["derive"] }
+encoding_rs = "0.8"
+png = "0.18"
+rfd = { version = "0.15", optional = true }
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"
+tauri = { version = "2", optional = true, features = ["wry"] }
 tempfile = "3"
-png = "0.18"
-
-tauri = {version = "2", optional = true, features = ["wry"] }
-rfd = {version = "0.15", optional = true}
+texpresso = "2"
+zune-jpeg = { version = "0.5", default-features = false, features = ["std"] }
 
 [build-dependencies]
-tauri-build = {version = "2", optional = true, features = [] }
+tauri-build = { version = "2", optional = true , features = [] }
 
 [features]
 default = ["desktop"]

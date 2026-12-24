@@ -1,5 +1,5 @@
 /*
- * [INPUT]: 命令内只读 BRF 索引、SCO 对象世界变换和 XY 探针
+ * [INPUT]: assets 只读资源索引、命令内只读 BRF 索引、SCO 对象世界变换和 XY 探针
  * [OUTPUT]: Model、各分件的垂直命中高度与坡度、按参考 Z 选面
  * [POS]: 支撑物查询，服务于室内地板、桌面和桥面布景
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
@@ -79,7 +79,7 @@ impl Surfaces {
             }
         };
         let mut tris = vec![];
-        for &part in cat.roster.mesh_parts(name) {
+        for &part in cat.mesh_parts(name) {
             let mesh = cat.geometry(part)?;
             self.faces += mesh.indices.len() / 3;
             ensure!(

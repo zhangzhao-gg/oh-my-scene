@@ -1,9 +1,10 @@
 /*
- * [INPUT]: MOD 路径、CLI 参数、JSON 请求或请求文件
+ * [INPUT]: agent/SKILL.md、只读资源索引、MOD 路径、CLI 参数、JSON 请求或请求文件
  * [OUTPUT]: 创建克隆、网格读写、场景检查、地表与模型多层查询、变更计划、确认写入、桌面窗口、PNG 截图、截图位置、标签、草稿与通用 Agent 说明
  * [POS]: 独立场景工具入口
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
+mod assets;
 #[cfg(feature = "desktop")]
 mod desktop;
 mod draft;
@@ -23,7 +24,7 @@ use project::Project;
 use serde_json::{Value, json};
 use std::{fs, path::PathBuf};
 
-const SKILL: &str = include_str!("../SKILL.md");
+const SKILL: &str = include_str!("../agent/SKILL.md");
 
 fn prompt() -> String {
     let skill = SKILL.replace("\r\n", "\n");
