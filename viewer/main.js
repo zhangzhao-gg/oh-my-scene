@@ -1,12 +1,25 @@
 /*
- * [INPUT]: 本机 JSON、world.js 和 details.js
- * [OUTPUT]: 原场景与新方案对照、图层、定位、含原始请求、操作序号、落点与镜头的上下文复制
+ * [INPUT]: 本机 JSON、world.js、details.js 和可选的版本切换回调
+ * [OUTPUT]: 原场景与新方案对照、图层、定位、提示词复制与手动复制回退、截图取点上下文
  * [POS]: 桌面与离线快照共用的只读视口，提供取点和当前帧
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 import {world,layer} from './world.js'
 import {el,names,title,detail,report} from './details.js'
-export function mount(data){
+// ---- 剪贴板被系统禁用时保留同一份可选文本 ----
+export async function copyText(text,done){
+  try{
+    await navigator.clipboard.writeText(text)
+    done()
+  }catch{
+    const dialog=el('manual'),area=dialog.querySelector('textarea')
+    area.value=text
+    dialog.showModal()
+    area.focus()
+    area.select()
+  }
+}
+export function mount(data,onChange){
   el('scene').textContent=data.title
   el('scene').title=data.name
   document.title=data.title+' · oh-my-scene'
@@ -92,6 +105,7 @@ export function mount(data){
     viewport.rebuild(rows,highlights)
     layers()
     select(null)
+    onChange?.(pending)
   }
   // ---- 仅为已有的静态表面提供可直接带回请求的落点 ----
   function placement(o){
@@ -117,19 +131,8 @@ export function mount(data){
   }
   function context(){
     return {camera:viewport?.snapshot(),scene:data.name,title:data.title,revision:data.revision,pending,
-      request:pending?data.request:null,source:source(selected),
+      source:source(selected),
       selection:selected??null,at:placement(selected),terrain:pointInfo??null,water_level:data.surface.water_plane_z,water_source:data.surface.water_source}
-  }
-  function copy(){
-    const text=JSON.stringify(context())
-    const manual=()=>{
-      panel('manual')
-      const area=el('manual').querySelector('textarea')
-      area.value=text
-      area.select()
-    }
-    if(!navigator.clipboard?.writeText)return manual()
-    navigator.clipboard.writeText(text).then(()=>notify(selected?'已复制所选位置和场景信息':'已复制场景与镜头信息'),manual)
   }
   const hint=el('hint').textContent
   function onWalk(active){
@@ -159,7 +162,7 @@ export function mount(data){
       node.onclick=()=>node.closest('aside').id==='info'?select(null):panel(null)
     }
     document.addEventListener('keydown',e=>{
-      if(e.key!=='Escape')return
+      if(e.key!=='Escape'||el('manual').open)return
       if(!document.querySelector('.panel:not([hidden])')&&viewport.snapshot().walking)viewport.walk(null,rows)
       select(null)
     })
@@ -168,14 +171,17 @@ export function mount(data){
     if(data.mapOnly)notify('简图模式 · 模型以标记显示')
     else if(!data.ground&&!data.models[data.interior]?.length)notify('未还原地形，可在场景信息中查看原因')
   }
-  el('copy').onclick=copy
   start()
   return {notify,context,frame:viewport.frame}
 }
 
 const payload=el('payload')
 if(payload){
-  try{mount(JSON.parse(payload.textContent))}
+  try{
+    const viewer=mount(JSON.parse(payload.textContent))
+    const text=JSON.parse(el('prompt').textContent)
+    el('copy').onclick=()=>copyText(text,()=>viewer.notify('已复制 Agent 提示词'))
+  }
   catch(error){
     el('status').hidden=false
     el('status').textContent='无法显示场景，请检查 WebGL 2 支持。'

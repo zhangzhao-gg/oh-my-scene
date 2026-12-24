@@ -1,6 +1,6 @@
 /*
  * [INPUT]: world 的取点结果、Rust 场景元信息和检查列表
- * [OUTPUT]: 按需展示单点、按类汇总的检查和可定位的明细
+ * [OUTPUT]: 按需展示单点、按类汇总的检查、可定位的明细和截图提示
  * [POS]: 只读面板，不参与场景数据修改
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -56,7 +56,7 @@ export function detail(o,t,data,source){
     row(node,'水深',meter(t.water_depth))
   }
   for(const [id,height] of t.nav_face_z.slice(0,3))row(node,'寻路面 #'+id,meter(height))
-  if(t.nav_face_z.length>3)append(node,'p','共 '+t.nav_face_z.length+' 层，复制时包含全部寻路面。')
+  if(t.nav_face_z.length>3)append(node,'p','共 '+t.nav_face_z.length+' 层，可用 probe 查询全部寻路面。')
   if(t.slope_deg!=null)row(node,'坡度',t.slope_deg.toFixed(1)+'°')
   row(node,o.id!=null?'原点 XYZ':'位置 XYZ',o.position.map(decimal).join('  /  '))
   if(o.hit)row(node,'点击位置',o.hit.map(v=>v.toFixed(3)).join('  /  '))
@@ -125,5 +125,5 @@ export function report(data,rows,pending,locate){
   }
   if(t.available&&t.wet_vertices)append(node,'p','水域按地形和'+water(t)+'绘制。桥面、地面和寻路面可能高度不同。')
   append(node,'p',data.mapOnly?'简图模式使用标记代替模型。':'可在图层中打开缺失模型的占位标记。漫游不受游戏碰撞限制。')
-  append(node,'p','此页不能修改文件。点击场景，再复制给 Agent，即可带上位置和高度。')
+  append(node,'p','窗口只读。点中目标后，把截图和修改要求一起发给 Agent。')
 }

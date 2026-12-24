@@ -1,7 +1,7 @@
 /*
  * [INPUT]: World 资源目录、地表、原场景与可选变更计划
  * [OUTPUT]: 统一的桌面和离线三维数据、布置请求与来源、原始编号、地表和室内标志、布局检查和缺失清单
- * [POS]: 查看器数据打包、启动与定位截图读写
+ * [POS]: 查看器数据打包、无本机路径的离线提示词、启动与定位截图读写
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 use crate::{edit::Plan, layout::World, sco::Scene, store};
@@ -205,6 +205,10 @@ fn export_html(data: &Value, out: &Path) -> Result<()> {
         .replace(
             "/*SCRIPT*/",
             include_str!(concat!(env!("OUT_DIR"), "/viewer.js")),
+        )
+        .replace(
+            "/*PROMPT*/",
+            &serde_json::to_string(&crate::prompt())?.replace('<', "\\u003c"),
         )
         .replace(
             "/*DATA*/",

@@ -1,6 +1,6 @@
 /*
  * [INPUT]: MOD 路径、CLI 参数、JSON 请求或请求文件
- * [OUTPUT]: 场景检查、地表与模型多层查询、变更计划、确认写入、桌面窗口、PNG 截图与位置读取
+ * [OUTPUT]: 场景检查、地表与模型多层查询、变更计划、确认写入、桌面窗口、PNG 截图、位置读取与当前窗口查询与共用的 Agent 说明
  * [POS]: 独立场景工具入口
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -11,6 +11,7 @@ mod layout;
 mod preview;
 mod project;
 mod sco;
+mod session;
 mod store;
 mod terrain;
 
@@ -19,6 +20,17 @@ use clap::{Args, Parser, Subcommand};
 use project::Project;
 use serde_json::{Value, json};
 use std::{fs, path::PathBuf};
+
+const SKILL: &str = include_str!("../SKILL.md");
+
+fn prompt() -> String {
+    let skill = SKILL.replace("\r\n", "\n");
+    skill
+        .split_once("\n---\n")
+        .map_or(skill.as_str(), |(_, body)| body)
+        .trim()
+        .to_owned()
+}
 
 #[derive(Parser)]
 #[command(version, about = "oh-my-scene · 场景查询、只读预览与受控编辑")]
@@ -37,6 +49,15 @@ struct Cli {
 enum Command {
     /// 打开桌面应用并选择场景
     Browse,
+    /// 读取最近激活的桌面窗口，不需要指定 MOD
+    Current {
+        /// 包含窗口内实际显示的全部记录
+        #[arg(long)]
+        objects: bool,
+        /// 列出全部活动窗口
+        #[arg(long)]
+        all: bool,
+    },
     /// 读取原始定位截图中的场景、选点和镜头，不需要 MOD
     Locate { image: PathBuf },
     /// 输出 Agent 调用说明
@@ -299,6 +320,9 @@ fn catalog(p: &Project, query: &Option<String>) -> Value {
     json!(items.collect::<Vec<_>>())
 }
 fn run(cli: Cli) -> Result<Value> {
+    if let Command::Current { objects, all } = cli.cmd {
+        return session::current(objects, all);
+    }
     if let Command::Locate { image } = &cli.cmd {
         return preview::locate(image);
     }
@@ -376,7 +400,9 @@ fn run(cli: Cli) -> Result<Value> {
                 focus,
             )
         }
-        Command::Skill | Command::Browse | Command::Locate { .. } => unreachable!(),
+        Command::Skill | Command::Browse | Command::Current { .. } | Command::Locate { .. } => {
+            unreachable!()
+        }
     }
 }
 fn main() {
@@ -399,7 +425,7 @@ fn main() {
         return;
     }
     if matches!(cli.cmd, Command::Skill) {
-        print!("{}", include_str!("../SKILL.md"));
+        print!("{SKILL}");
         return;
     }
     match run(cli) {

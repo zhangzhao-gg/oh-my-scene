@@ -7,10 +7,12 @@
 - [icons/](icons/AGENTS.md) 同系列桌面图标。
 - `build.rs` 用根目录的 esbuild 在构建期打包离线查看器。
 - `README.md` 说明构建、读写边界与验证。
-- `SKILL.md` 外部 Agent 的使用契约与请求示例。
-- [src/](src/AGENTS.md) 场景解析、地形、水深与模型面采样、空间检查、计划和事务。
+- `SKILL.md` 桌面与 CLI 共享的 Agent 使用契约与请求示例。
+- [src/](src/AGENTS.md) 当前窗口查询、场景解析、地形、水深与模型面采样、空间检查、计划和事务。
 - [viewer/](viewer/AGENTS.md) 只读桌面视口与可选离线快照，支持漫游、对照和复制落点，无本地服务。
 - [tests/](tests/AGENTS.md) Rust 合成文件端到端验证与 Node 离线三角网取点测试。
+
+2026-12-24 启动页与场景内复制同一份通用提示词，`current` 单独读取活跃窗口。截图和离线快照不携带程序路径。
 
 2026-12-24 独立打包 Tauri，复用视口与快照。原始 PNG 可交给 CLI 定位。
 

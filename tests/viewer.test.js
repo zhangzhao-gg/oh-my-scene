@@ -1,9 +1,10 @@
 /*
- * [INPUT]: 合成四顶点高度、两层寻路面和离线查看器的地形函数
- * [OUTPUT]: 三角形切向、材质、河岸、模型与导航参考高度回归断言
+ * [INPUT]: 合成四顶点高度、两层寻路面、桌面 Agent 入口和离线查看器的地形函数
+ * [OUTPUT]: 三角形切向、材质、河岸、导航高度、提示词和场景查询回归断言
  * [POS]: Node 无窗口验证，不读取本机游戏数据
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
+import {bindPrompt,visibleScene} from '../viewer/desktop/agent.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
@@ -51,4 +52,30 @@ test('没有地形时不推断水面，保留多层导航面号与最近高度',
   assert.equal(a.normal,null)
   assert.deepEqual(a.nav_face_z,[[4,2],[11,5]])
   assert.equal(a.nav_z,5)
+})
+
+test('两个入口的提示词完全一致，不随点击的对象而变化',()=>{
+  const prompt='请先执行 oh-my-scene current'
+  const copied=[]
+  for(const name of ['启动页','场景']){
+    const button={querySelector:()=>({textContent:name})}
+    bindPrompt(button,prompt,text=>copied.push(text))
+    button.onclick()
+  }
+  assert.deepEqual(copied,[prompt,prompt])
+})
+
+test('窗口查询区分原场景和方案，排除视角、选点和渲染数据',()=>{
+  const prop={id:0,kind:'prop'},entry={id:1,kind:'entry'}
+  const data={name:'scn_test',revision:'v1',title:'测试',original:[prop],
+    proposed:[prop,entry],originalIds:[0,null],faces:[[]],request:{ops:[]},
+    camera:{},selection:{},textures:{},token:'private'}
+  const before=visibleScene(data,false),after=visibleScene(data,true)
+  assert.equal(before.request,null)
+  assert.deepEqual(before.counts,{prop:1})
+  assert.equal(after.count,2)
+  assert.deepEqual(after.counts,{prop:1,entry:1})
+  assert.deepEqual(after.request,data.request)
+  assert.deepEqual(after.objects.map(o=>o.original_id),[0,null])
+  for(const key of ['camera','selection','textures','token'])assert(!Object.hasOwn(after,key))
 })

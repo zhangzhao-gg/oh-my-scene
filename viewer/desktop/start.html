@@ -1,6 +1,6 @@
 <!--
  [INPUT]: 桌面窗口、用户选定的 MOD 和场景列表
- [OUTPUT]: 本机打开、搜索、只读载入和截图入口
+ [OUTPUT]: 本机打开、搜索、复制 Agent 提示词、只读载入和截图入口
  [POS]: 由构建脚本注入桌面窗口
  [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 -->
@@ -10,8 +10,15 @@
     <div class="signature"><svg viewBox="0 0 24 24"><path d="m3 7 9 5 9-5-9-5zM3 12l9 5 9-5M3 17l9 5 9-5"/></svg> OPENBRF STUDIO</div>
     <h1>oh-my-scene</h1>
     <p id="intro">走进场景，查看 Agent 的布置方案。</p>
-    <div id="choose"><button id="chooseMod">打开 MOD</button><button id="chooseGame">选择本体目录</button></div>
+    <div id="choose">
+      <button id="chooseMod">打开 MOD</button>
+      <button id="copyPrompt" title="复制本机程序路径和调用说明，不含 MOD 和场景数据">
+        <svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 4V3H5a2 2 0 0 0-2 2v10h1"/></svg>
+        <span aria-live="polite">复制 Agent 提示词</span>
+      </button>
+    </div>
     <p id="guide">选择含 module.ini 的模组文件夹</p>
+    <button id="chooseGame" title="关联战团本体的 CommonRes 目录">选择本体目录</button>
   </div>
   <div id="picker" hidden>
     <div class="heading"><strong id="module"></strong><small id="amount"></small></div>

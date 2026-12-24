@@ -1,10 +1,11 @@
 /*
- * [INPUT]: Tauri 本地只读命令、共用视口 mount 和 shot 的 PNG 生成
- * [OUTPUT]: 选择 MOD、检索场景、打开只读快照和本机截图
+ * [INPUT]: Tauri 本地只读命令、agent.js 的提示词绑定和场景摘要、共用视口 mount 和 shot 的 PNG 生成
+ * [OUTPUT]: 选择 MOD、检索场景、打开只读快照、通用提示词、窗口查询和本机截图
  * [POS]: 独立桌面程序入口，不读取外部页面或提供场景写入操作
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
-import {mount} from '../main.js'
+import {mount,copyText} from '../main.js'
+import {bindPrompt,visibleScene} from './agent.js'
 import {stamp} from './shot.js'
 import {el} from '../details.js'
 const invoke=window.__TAURI__.core.invoke
@@ -40,7 +41,10 @@ function contours(){
 }
 function show(data){
   el('launch').hidden=true
-  const viewer=mount(data)
+  const viewer=mount(data,pending=>{
+    if(capture)return
+    invoke('visible_scene',{scene:visibleScene(data,pending)}).catch(error=>viewer.notify('Agent 暂时无法读取场景 · '+error))
+  })
   const shoot=el('shoot'),back=el('switchScene')
   el('copy').before(shoot)
   el('scene').after(back)
@@ -50,7 +54,7 @@ function show(data){
     shoot.disabled=true
     try{
       const frame=await viewer.frame()
-      const {request,...point}=viewer.context()
+      const point=viewer.context()
       const image=stamp(frame,point)
       const done=await invoke('save_frame',{image,point,error:''})
       if(done)viewer.notify('已保存定位截图')
@@ -90,6 +94,7 @@ async function browse(choose){
   const data=await invoke('library',{choose})
   message('')
   if(!data)return
+  await invoke('visible_scene',{scene:null}).catch(error=>message('Agent 暂时无法读取 MOD · '+error))
   items=data.scenes.filter(o=>o.file)
   el('module').textContent=data.title
   el('picker').hidden=false
@@ -111,6 +116,11 @@ async function start(){
     if(e.key==='Enter'&&!e.isComposing)el('matches').querySelector('button')?.click()
   }
   capture=await invoke('capturing')
+  if(!capture){
+    const text=await invoke('agent_info')
+    bindPrompt(el('copyPrompt'),text,copyText)
+    bindPrompt(el('copy'),text,copyText)
+  }
   const bytes=await invoke('initial_data')
   if(bytes.byteLength)return show(decode(bytes))
   contours()

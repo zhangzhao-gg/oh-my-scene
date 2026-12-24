@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 桌面启动页、场景选择和载入状态
- * [OUTPUT]: 深色原生窗口导航和地形等高线背景
+ * [OUTPUT]: 提示词与复制反馈、深色原生窗口导航和地形等高线背景
  * [POS]: 桌面专用样式，沿用三维视口色板
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -18,7 +18,13 @@ body{user-select:none;-webkit-user-select:none}
 #choose button{padding:0 20px;height:43px;font-size:14px;border:1px solid #ffffff33}
 #chooseMod{background:var(--amber);color:#251908;font-weight:600}
 #chooseMod:hover{background:#ffd2a0}
-#guide{color:#929da7}
+#copyPrompt{min-width:180px;background:#171d22cc}
+#copyPrompt:hover{border-color:#ffc176aa;background:#272b2e}
+#copy.done{background:#a7e9cf}
+#copyPrompt.done{color:#a7e9cf;border-color:#a7e9cf55}
+#guide{color:#a2abb4}
+#chooseGame{margin:18px 0 0 -8px;padding:0 8px;color:#c9d0d6;font-size:13px}
+#chooseGame::after{content:"↗";color:var(--amber)}
 #picker{background:#151a1ff5;border:1px solid var(--line);border-radius:16px;padding:24px;width:49%;max-width:640px;min-width:355px;box-shadow:var(--shadow)}
 #module{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
 #amount,#matches small{flex:none;color:var(--dim);font-size:12px}

@@ -1,6 +1,6 @@
 /*
  * [INPUT]: CLI 私有管道或用户选择的 MOD、共用的场景快照与 Tauri 2
- * [OUTPUT]: 本机应用窗口、场景检索、只读预览与 PNG 文件
+ * [OUTPUT]: 本机应用窗口、场景检索、只读预览、通用 Agent 提示词、当前窗口摘要与 PNG 文件
  * [POS]: 桌面边界，仅注册查看命令，场景事务由 CLI 独占
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -15,11 +15,12 @@ use std::{
     process::{Command, Stdio},
     sync::Mutex,
 };
-use tauri::{AppHandle, State, ipc::Response};
+use tauri::{AppHandle, Manager, State, ipc::Response};
 
 type Reply<T> = std::result::Result<T, String>;
 const PIPE: &str = "--desktop-snapshot";
 struct Session {
+    window: crate::session::Window,
     initial: Mutex<Option<Vec<u8>>>,
     root: Mutex<Option<PathBuf>>,
     game: Mutex<Option<PathBuf>>,
@@ -80,6 +81,31 @@ pub fn browse(root: PathBuf, game: Option<PathBuf>, level: Option<f32>) -> Resul
 fn get<T: Clone>(v: &Mutex<T>) -> Reply<T> {
     Ok(v.lock().map_err(|_| "窗口状态不可用")?.clone())
 }
+// ---- 两个入口共用提示词。场景数据仅在 Agent 调用 current 时提供。 ----
+#[tauri::command]
+fn agent_info() -> Reply<String> {
+    let exe = env::current_exe().map_err(|e| e.to_string())?;
+    Ok(format!(
+        "请使用本机的 oh-my-scene 协助我处理战团场景。程序路径为 {}。\n\n{}",
+        json!(exe),
+        crate::prompt()
+    ))
+}
+
+#[tauri::command]
+fn visible_scene(state: State<'_, Session>, scene: Option<Value>) -> Reply<()> {
+    if state.capture.is_some() {
+        return Ok(());
+    }
+    let module = get(&state.root)?;
+    let data = module.map(|root| {
+        let mut data = scene.unwrap_or_else(|| json!({"scene":null}));
+        data["module"] = json!(root);
+        data
+    });
+    state.window.update(data).map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 fn initial_data(state: State<'_, Session>) -> Reply<Response> {
     let data = state.initial.lock().map_err(|_| "场景不可用")?.take();
@@ -216,11 +242,22 @@ fn launch(
     }
     tauri::Builder::default()
         .manage(Session {
+            window: Default::default(),
             initial: Mutex::new(initial),
             root: Mutex::new(root),
             game: Mutex::new(game),
             level,
             capture,
+        })
+        .on_window_event(|window, event| {
+            let session = window.state::<Session>();
+            match event {
+                tauri::WindowEvent::Focused(true) => session.window.focus(),
+                tauri::WindowEvent::Destroyed => {
+                    let _ = session.window.update(None);
+                }
+                _ => (),
+            }
         })
         .setup(move |app| {
             if exporting {
@@ -236,6 +273,8 @@ fn launch(
         })
         .invoke_handler(tauri::generate_handler![
             initial_data,
+            agent_info,
+            visible_scene,
             library,
             base_folder,
             load_scene,

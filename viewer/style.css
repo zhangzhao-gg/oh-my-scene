@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 查看器结构与 aria 展开状态
- * [OUTPUT]: 自适应全屏画布、对照、取点和检查面板
+ * [OUTPUT]: 自适应全屏画布、对照、取点、检查面板和手动复制对话框
  * [POS]: 离线查看器视觉层
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -46,7 +46,7 @@ header{
 .switch #after[aria-pressed=true]::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
 body:has(.switch:not([hidden])) .identity{max-width:calc(50% - 105px)}
 footer{position:fixed;bottom:var(--edge);inset-inline:0;justify-content:center;pointer-events:none}
-.bar,.panel,.notice{background:var(--panel);border:1px solid var(--line);box-shadow:var(--shadow);border-radius:13px}
+.bar,.panel,.notice,#manual{background:var(--panel);border:1px solid var(--line);box-shadow:var(--shadow);border-radius:13px}
 .bar{padding:5px;gap:2px;pointer-events:auto}
 .bar svg{color:#c6c9ca}
 #home,#home svg{color:var(--amber)}
@@ -69,7 +69,10 @@ p{color:var(--dim);font-size:12px;margin:8px 0 0;line-height:1.65}
 #focus:hover,select:hover{background:#ffffff17}
 select{padding:7px 10px;font-size:13px;margin-bottom:8px}
 option{background:#202226}
-textarea{font-size:12px;height:130px;padding:9px}
+#manual{width:min(620px,90vw);color:var(--fg);padding:18px}
+#manual::backdrop{background:#05090eb0}
+#manual button{font-size:22px}
+textarea{font-size:13px;height:min(48vh,400px);padding:12px;resize:vertical}
 #settings{inset:auto auto calc(72px + var(--edge)) 50%;transform:translateX(-50%);width:min(370px,100vw - 2 * var(--edge))}
 #layers{display:grid;grid-template-columns:1fr 1fr;gap:2px 16px}
 label{gap:7px;min-height:32px}

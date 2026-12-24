@@ -1,6 +1,6 @@
 <!--
  [INPUT]: 构建脚本、样式、只读场景数据
- [OUTPUT]: 桌面和离线共用三维视口，原场景与新方案共用一个视口
+ [OUTPUT]: 桌面和离线共用的三维视口与手动复制对话框
  [POS]: oh-my-scene 只读视口外壳，禁止外部请求
  [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 -->
@@ -26,9 +26,9 @@
       <svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 1-4.5-6.9M9 10l3 3 9-9"/></svg>
       <span>场景信息</span>
     </button>
-    <button id="copy" title="复制当前场景和选中位置给 Agent">
+    <button id="copy" title="复制通用 Agent 提示词">
       <svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 4V3H5a2 2 0 0 0-2 2v10h1"/></svg>
-      <span>复制给 Agent</span>
+      <span aria-live="polite">复制 Agent 提示词</span>
     </button>
   </div>
 </header>
@@ -49,10 +49,10 @@
   <select id="entries" aria-label="定位入口点"></select>
   <div id="layers"></div>
 </aside>
-<aside class="panel" id="manual" hidden>
-  <div class="heading"><strong>选中内容后手动复制</strong><button class="x" aria-label="收起复制">×</button></div>
+<dialog id="manual" aria-labelledby="copyTitle">
+  <form method="dialog" class="heading"><strong id="copyTitle">请手动复制以下内容</strong><button aria-label="关闭">×</button></form>
   <textarea readonly aria-label="复制给 Agent 的内容"></textarea>
-</aside>
+</dialog>
 <footer>
   <div class="bar">
     <button id="home"><svg viewBox="0 0 24 24"><path d="M3 9V4h5m8 0h5v5m0 6v5h-5M8 20H3v-5"/><circle cx="12" cy="12" r="3"/></svg><span>初始视角</span></button>
@@ -64,6 +64,7 @@
   <span id="hint">拖动旋转　右键平移　滚轮缩放　点击查看</span>
 </footer>
 <script id="payload" type="application/json">/*DATA*/</script>
+<script id="prompt" type="application/json">/*PROMPT*/</script>
 <script>/*
 /*LICENSE*/
 */
