@@ -1,7 +1,7 @@
 /*
  * [INPUT]: World 资源目录、地表、原场景与可选变更计划
- * [OUTPUT]: 统一的桌面和离线三维数据、布置请求与来源、原始编号、地表和室内标志、布局检查和缺失清单
- * [POS]: 查看器数据打包、无本机路径的离线提示词、启动与定位截图读写
+ * [OUTPUT]: 统一的桌面和离线三维数据、布置请求与来源、原始编号、碰撞体、地表与寻路双版本、室内标志、布局检查和缺失清单
+ * [POS]: 查看器数据打包、持久化标签、无本机路径的离线提示词、启动与定位截图读写
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 use crate::{edit::Plan, layout::World, sco::Scene, store};
@@ -42,6 +42,7 @@ fn png(data: Vec<u8>) -> Result<String> {
 }
 #[derive(Default)]
 struct Library {
+    bodies: BTreeMap<String, Option<openbrf_studio::Body>>,
     models: BTreeMap<String, Vec<Value>>,
     textures: BTreeMap<String, String>,
     missing: BTreeSet<String>,
@@ -98,7 +99,13 @@ impl Library {
 fn objects(world: &World, s: &Scene, c: Option<&Catalog>, lib: &mut Library) -> Vec<Value> {
     s.objects.iter().enumerate().map(|(id,o)|{
         let (mesh,hidden)=world.model(o).unwrap_or_default();
+        let body=world.project.definition(o.kind,&o.name).map(|d|d.collision.as_str()).unwrap_or("");
         if let Some(c)=c{
+            if !matches!(body,""|"none"|"0")&&!lib.bodies.contains_key(body){
+                let geometry=c.collision(body).ok().flatten();
+                if geometry.is_none(){lib.missing.insert(format!("未解析碰撞体 {body}"));}
+                lib.bodies.insert(body.into(),geometry);
+            }
             lib.load(c,mesh);
             if mesh.is_empty() && matches!(o.kind, "item" | "prop" | "flora"){
                 lib.missing.insert(format!("找不到对象定义或模型 {}",o.name));
@@ -107,7 +114,7 @@ fn objects(world: &World, s: &Scene, c: Option<&Catalog>, lib: &mut Library) -> 
         let placeholder=c.is_some() && matches!(o.kind, "item" | "prop" | "flora")
             && lib.models.get(mesh).is_none_or(Vec::is_empty);
         json!({"id":id,"kind":o.kind,"position":o.position,"rotation":o.rotation,"scale":o.scale,
-          "number":o.number,"menu":o.menu,"name":o.name,"mesh":mesh,"hidden":hidden,"placeholder":placeholder,
+          "number":o.number,"menu":o.menu,"name":o.name,"mesh":mesh,"body":body,"hidden":hidden,"placeholder":placeholder,
           "binding":world.project.binding(o),"conflict":world.project.conflict(o)})
     }).collect()
 }
@@ -121,7 +128,7 @@ pub fn snapshot(
     let c = if map_only {
         None
     } else {
-        world.catalog.as_ref()
+        world.catalog.as_deref()
     };
     let mut lib = Library::default();
     let interior = &p.sites[&s.name].interior;
@@ -130,9 +137,26 @@ pub fn snapshot(
     {
         lib.load(cat, interior)
     }
-    let ground = ground(world, c, &mut lib);
+    let ground = pack_ground(&world.land, c, &mut lib);
     let original = objects(world, &s.scene, c, &mut lib);
     let next = plan.map(|plan| Scene::parse(&plan.bytes)).transpose()?;
+    let mut alternate = json!({});
+    if let (Some(plan), Some(scene)) = (plan, &next) {
+        let changed = |kind: &str| {
+            plan.spatial
+                .iter()
+                .any(|v| v["op"].as_str().is_some_and(|op| op.starts_with(kind)))
+        };
+        if changed("terrain.") {
+            let land = crate::terrain::Landscape::for_scene(&p.sites[&s.name], scene, world.level);
+            alternate["ground"] = json!(pack_ground(&land, c, &mut lib));
+            alternate["surface"] = land.summary();
+        }
+        if changed("navmesh.") {
+            alternate["vertices"] = json!(scene.vertices);
+            alternate["faces"] = json!(scene.faces);
+        }
+    }
     let proposed = next
         .as_ref()
         .map(|scene| objects(world, scene, c, &mut lib));
@@ -145,7 +169,7 @@ pub fn snapshot(
     let data = json!({"name":s.name,"title":p.title(&s.name),"revision":s.revision,"original":original,"proposed":proposed,
         "request":plan.map(|x|&x.request),"insertedBy":plan.map(|x|&x.inserted_by),
         "removed":plan.map(|x|&x.removed),"added":plan.map(|x|&x.added),"originalIds":plan.map(|x|&x.original_ids),
-        "ground":ground,"focus":focus,"vertices":s.scene.vertices,"faces":s.scene.faces,"models":lib.models,"textures":lib.textures,
+        "alternate":alternate,"spatial":plan.map(|p|&p.spatial),"ground":ground,"focus":focus,"vertices":s.scene.vertices,"faces":s.scene.faces,"bodies":lib.bodies,"models":lib.models,"textures":lib.textures,
         "interior":interior,"indoors":p.sites[&s.name].flags&1!=0,
         "missing":lib.missing,"mapOnly":c.is_none(),"surface":surface,"review":plan.map(|p|&p.review)});
     Ok(data)
@@ -225,6 +249,7 @@ pub fn render(
     open: bool,
     map_only: bool,
     focus: Option<usize>,
+    draft: Option<&crate::draft::Tab>,
 ) -> Result<Value> {
     let png = out.is_some_and(|p| p.extension().is_some_and(|v| v.eq_ignore_ascii_case("png")));
     if let Some(path) = out {
@@ -242,7 +267,10 @@ pub fn render(
         !open && !png,
         "当前为无界面构建，请使用桌面版或 --out 新文件.html"
     );
-    let data = snapshot(world, plan, map_only, focus)?;
+    let mut data = snapshot(world, plan, map_only, focus)?;
+    if let Some(t) = draft {
+        data["tab"] = json!({"id":t.id,"version":t.version,"name":t.name});
+    }
     if let Some(path) = out {
         if png {
             #[cfg(feature = "desktop")]
@@ -251,9 +279,16 @@ pub fn render(
             export_html(&data, path)?;
         }
     }
-    #[cfg(feature = "desktop")]
+    let mut tab = Value::Null;
     if open {
-        crate::desktop::present(&world.project.root, &data, None)?;
+        let source = crate::draft::Source {
+            project: world.project,
+            scene: world.src,
+            game: world.game.as_deref(),
+            level: world.level,
+        };
+        tab = source.create(None, plan.map(|_| &data["request"]), focus, map_only, true)?;
+        crate::draft::wake()?;
     }
     let file = out.map(fs::canonicalize).transpose()?;
     let rows = if plan.is_some() {
@@ -262,7 +297,7 @@ pub fn render(
         "original"
     };
     Ok(
-        json!({"file":file,"desktop":open,"surface":data["surface"],"pending":plan.is_some(),
+        json!({"file":file,"desktop":open,"tab":tab,"surface":if data["alternate"]["surface"].is_null(){&data["surface"]}else{&data["alternate"]["surface"]},"pending":plan.is_some(),
         "models":data["models"].as_object().map_or(0, |m| m.len()),
         "textures":data["textures"].as_object().map_or(0, |m| m.len()),
         "missing":data["missing"],"objects":data[rows].as_array().map_or(0,Vec::len),"revision":world.src.revision}),
@@ -346,8 +381,12 @@ fn surface_map(lib: &mut Library, c: &Catalog, mat: &str, slot: usize) -> Option
         }
     }
 }
-fn ground(world: &World, c: Option<&Catalog>, lib: &mut Library) -> Option<Value> {
-    let t = world.land.mesh.as_ref()?;
+fn pack_ground(
+    land: &crate::terrain::Landscape,
+    c: Option<&Catalog>,
+    lib: &mut Library,
+) -> Option<Value> {
+    let t = land.mesh.as_ref()?;
     let (w, h, step) = t.extent();
     let types = c.map(specs).unwrap_or_default();
     let layers = t

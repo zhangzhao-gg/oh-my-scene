@@ -1,6 +1,6 @@
 /*
  * [INPUT]: Three.js、esbuild、查看器及 Tauri 配置
- * [OUTPUT]: 独立桌面资源、可选离线导出脚本与窗口元数据
+ * [OUTPUT]: 独立桌面与标签资源、可选离线导出脚本与窗口元数据
  * [POS]: 构建期生成静态资源，运行时无需 Node 或服务器
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -24,7 +24,7 @@ fn main() {
           .replace(/<meta http-equiv=.*\n/,'')
           .replace('<style>/*STYLE*/</style>','<link rel="stylesheet" href="viewer.css">')
         save('index.html',html+read('viewer/desktop/start.html')+'<script src="viewer.js"></script></body></html>')
-        save('viewer.css',read('viewer/style.css')+'\n'+read('viewer/desktop/start.css'))
+        save('viewer.css',read('viewer/style.css')+'\n'+read('viewer/desktop/start.css')+'\n'+read('viewer/desktop/tabs.css'))
         save('viewer.js',build({...options,entryPoints:['viewer/desktop/boot.js'],write:false}).outputFiles[0].text)
         save('three-license.txt',read('../node_modules/three/LICENSE'))
       }"#;

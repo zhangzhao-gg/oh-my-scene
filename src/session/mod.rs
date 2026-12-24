@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 窗口显示的场景记录、所属 MOD、系统文件锁
- * [OUTPUT]: 只读 current 查询，按窗口最近激活时间排序
+ * [OUTPUT]: 可隔离的只读 current 查询，按窗口最近激活时间排序
  * [POS]: 桌面与 CLI 共用的本机状态，不打开网络端口或写入 MOD
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -14,6 +14,9 @@ use std::{
 use tempfile::NamedTempFile;
 
 fn directory() -> Result<PathBuf> {
+    if let Some(path) = std::env::var_os("OH_MY_SCENE_HOME") {
+        return Ok(PathBuf::from(path).join("windows"));
+    }
     Ok(std::env::home_dir()
         .context("无法获取用户目录")?
         .join(".cache/oh-my-scene/windows"))

@@ -1,13 +1,13 @@
 /*
  * [INPUT]: 基础材质的权重、SCO 命名涂层与最终高程
- * [OUTPUT]: 每个顶点的混合权重、每格三角形方向
+ * [OUTPUT]: 每个顶点的混合权重、涂层编号表、每格三角形方向
  * [POS]: 探针与视图共用的地表分类
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 use super::generate::{Base, Grid};
 use crate::sco::Edits;
 
-const KINDS: [&str; 11] = [
+pub(crate) const KINDS: [&str; 11] = [
     "gray_stone",
     "brown_stone",
     "turf",

@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 新旧备份目录、只读快照、目标字节、可选的计划令牌
- * [OUTPUT]: 差异摘要或原子替换后的状态与备份路径
+ * [OUTPUT]: 创建与克隆、差异摘要或原子替换后的状态与备份路径
  * [POS]: 唯一 SCO 写入口，撤销也需预览和确认
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -106,6 +106,59 @@ fn commit(p: &Project, s: &Snapshot, data: &[u8], undo: bool) -> Result<PathBuf>
     );
     staging.persist(&s.path)?;
     Ok(file)
+}
+// ---- 新场景绝不覆盖既有路径，场景注册仍由 MOD 作者控制 ----
+pub fn create(p: &Project, name: &str, from: Option<&str>, apply: Option<&str>) -> Result<Value> {
+    ensure!(
+        name.starts_with("scn_")
+            && (5..=160).contains(&name.len())
+            && name
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_'),
+        "请输入 scn_ 开头的小写字母、数字或下划线场景 ID"
+    );
+    let site = p.sites.get(name);
+    ensure!(site.is_none_or(|s| s.path.is_none()), "目标场景文件已存在");
+    let path = p.root.join("SceneObj").join(format!("{name}.sco"));
+    ensure!(path.symlink_metadata().is_err(), "目标路径已占用");
+    let bytes = if let Some(src) = from {
+        let s = p.load(src)?;
+        ensure!(
+            s.scene.version == 4 && s.scene.tail < s.data.len(),
+            "只克隆带完整寻路段的 v4 SCO"
+        );
+        s.data
+    } else {
+        [-717_i32, 4, 0, 12, 0, 0, 0]
+            .into_iter()
+            .flat_map(i32::to_le_bytes)
+            .collect()
+    };
+    let scene = Scene::parse(&bytes)?;
+    let token = hash(&[
+        b"create",
+        path.as_os_str().as_encoded_bytes(),
+        p.digest.as_bytes(),
+        from.unwrap_or("").as_bytes(),
+        &bytes,
+    ]);
+    let mut info = json!({"action":"create","token":token,"applied":false,"scene":name,"from":from,"declared":site.is_some(),"objects":scene.objects.len(),"nav_faces":scene.faces.len(),"warning":"仅创建 SCO，不改场景表和脚本。克隆时核对地形码、入口和任务引用。"});
+    if let Some(key) = apply {
+        ensure!(key == token, "创建令牌不匹配");
+        let _guard = lock(p)?;
+        let fresh = Project::open(&p.root)?;
+        ensure!(
+            fresh.digest == p.digest && fresh.sites.get(name).is_none_or(|s| s.path.is_none()),
+            "场景表或目标已改变"
+        );
+        if let Some(src) = from {
+            ensure!(fresh.load(src)?.data == bytes, "源场景已变化");
+        }
+        temp(&path, &bytes)?.persist_noclobber(&path)?;
+        info["applied"] = json!(true);
+        info["path"] = json!(path);
+    }
+    Ok(info)
 }
 pub fn transaction(
     p: &Project,

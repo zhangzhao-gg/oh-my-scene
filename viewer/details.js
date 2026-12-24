@@ -1,11 +1,11 @@
 /*
  * [INPUT]: world 的取点结果、Rust 场景元信息和检查列表
- * [OUTPUT]: 按需展示单点、按类汇总的检查、可定位的明细和截图提示
+ * [OUTPUT]: 按需展示单点、碰撞图层、按类汇总的检查、可定位的明细和截图提示
  * [POS]: 只读面板，不参与场景数据修改
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 export const names={ground:'地面',water:'水面',prop:'道具',flora:'植被',item:'物品',entry:'入口点',passage:'通道',
-  hidden:'隐藏对象',placeholder:'占位标记',unused:'未使用',nav:'寻路面',grid:'网格',diff:'变更标记',surface:'寻路面',interior:'室内模型'}
+  collision:'碰撞体',avoid:'漫游避障',hidden:'隐藏对象',placeholder:'占位标记',unused:'未使用',nav:'寻路面',grid:'网格',diff:'变更标记',surface:'寻路面',interior:'室内模型'}
 const warnings={unknown_ground:'无法还原地面',underwater:'可能浸水',steep:'坡度较大',
   above_surface:'底部悬空',below_ground:'埋入地面',on_nav:'位于寻路面上',outside:'超出地形',
   uneven:'地面不平',missing_bounds:'缺少模型尺寸',blocked_entry:'可能阻挡入口',spawn_overlap:'入口重叠',
@@ -84,26 +84,41 @@ function findings(review,locate){
     }
   }
   if(review.truncated)append(node,'p','仅列出前 500 条提示。')
-  if(!review.checked)append(node,'p','本次只移除对象。切换到原场景查看原来的位置。')
+  if(!review.checked)append(node,'p','本次没有新增或移动对象。')
   if(review.without_bounds)append(node,'p',review.without_bounds+' 个原有或新增对象缺少模型尺寸，无法检查相交。')
   append(node,'p','只检查变更对象与静态模型的关系。游戏内的碰撞体、脚本和实际通行情况需另行确认。')
 }
 export function report(data,rows,pending,locate){
   const review=pending?data.review:null
   const findingsCount=new Set(review?.findings.filter(f=>f.code!=='on_nav').map(f=>f.id)).size
-  const count=pending?data.removed.length+data.originalIds.filter(i=>i==null).length:0
+  const count=pending?data.removed.length+data.originalIds.filter(i=>i==null).length+(data.spatial||[]).filter(r=>r.op!=='navigation.validate').length:0
   const check=el('check')
   check.classList.toggle('notice-dot',!!review?.findings.length)
   const text=findingsCount?findingsCount+' 个对象需留意':pending?count+' 处改动 · 检查':'场景信息'
   check.querySelector('span').textContent=text
   check.setAttribute('aria-label',text)
-  el('stats').textContent=pending?'新方案 · 尚未写入':'原场景 · 只读'
+  el('stats').textContent=pending?'草稿 · 尚未写入':'原场景 · 只读'
   findings(review,locate)
   const node=el('summary')
   const t=data.surface
   node.replaceChildren()
   row(node,'场景',data.name)
   row(node,'对象',rows.length)
+  row(node,'寻路面',data.faces.length)
+  if(pending){
+    const ops=data.spatial||[]
+    const terrain=ops.filter(v=>v.op.startsWith('terrain.'))
+    if(terrain.length)row(node,'地形笔刷',terrain.length+' 次')
+    for(const r of ops){
+      if(r.op==='navmesh.rebuild'){
+        row(node,'碰撞体 / 包围盒',r.brf_bodies+' / '+r.fallback_bounds)
+        if(r.unresolved.length)row(node,'未解析阻挡',r.unresolved.length)
+      }
+      if(r.op!=='navigation.validate')continue
+      row(node,r.agent==='infantry'?'步兵寻路':'骑兵寻路',r.components+' 个连通区')
+      for(const t of r.routes||[])row(node,'入口 '+r.from_entry+' → '+t.entry,t.reachable?'网格连通':'未找到通路')
+    }
+  }
   if(pending){
     const inserts=data.originalIds.filter(id=>id==null).length
     const updates=data.added.length-inserts
@@ -124,6 +139,6 @@ export function report(data,rows,pending,locate){
     for(const note of data.missing)append(missing,'p',note)
   }
   if(t.available&&t.wet_vertices)append(node,'p','水域按地形和'+water(t)+'绘制。桥面、地面和寻路面可能高度不同。')
-  append(node,'p',data.mapOnly?'简图模式使用标记代替模型。':'可在图层中打开缺失模型的占位标记。漫游不受游戏碰撞限制。')
-  append(node,'p','窗口只读。点中目标后，把截图和修改要求一起发给 Agent。')
+  append(node,'p',data.mapOnly?'简图模式使用标记代替模型。':'图层可显示碰撞体、开启漫游避障。只检查已解析的静态碰撞体。')
+  append(node,'p','点中目标后，把截图和修改要求一起发给 Agent。')
 }

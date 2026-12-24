@@ -1,9 +1,10 @@
 /*
- * [INPUT]: Tauri 本地只读命令、agent.js 的提示词绑定和场景摘要、共用视口 mount 和 shot 的 PNG 生成
- * [OUTPUT]: 选择 MOD、检索场景、打开只读快照、通用提示词、窗口查询和本机截图
- * [POS]: 独立桌面程序入口，不读取外部页面或提供场景写入操作
+ * [INPUT]: Tauri 工作簿命令、agent.js 的提示词绑定和场景摘要、共用视口 mount 和 shot 的 PNG 生成
+ * [OUTPUT]: 选择 MOD、检索场景、打开多标签草稿、通用提示词、窗口查询和本机截图
+ * [POS]: 独立桌面程序入口，复用本地工作簿的确认流程
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
+import {workbench} from './tabs.js'
 import {mount,copyText} from '../main.js'
 import {bindPrompt,visibleScene} from './agent.js'
 import {stamp} from './shot.js'
@@ -39,17 +40,18 @@ function contours(){
   }
   el('ridge').replaceChildren(svg)
 }
-function show(data){
+function show(data,saved,changed){
   el('launch').hidden=true
   const viewer=mount(data,pending=>{
+    changed?.(pending)
     if(capture)return
     invoke('visible_scene',{scene:visibleScene(data,pending)}).catch(error=>viewer.notify('Agent 暂时无法读取场景 · '+error))
-  })
+  },saved)
   const shoot=el('shoot'),back=el('switchScene')
   el('copy').before(shoot)
   el('scene').after(back)
   shoot.hidden=back.hidden=false
-  back.onclick=()=>location.reload()
+  back.onclick=()=>desk.select(null)
   const save=async()=>{
     shoot.disabled=true
     try{
@@ -65,10 +67,11 @@ function show(data){
   }
   shoot.onclick=save
   if(capture)return save()
+  return viewer
 }
 async function openScene(item){
   message('正在打开 '+item.title,true)
-  show(decode(await invoke('load_scene',{scene:item.scene})))
+  await desk.newTab(item.scene)
 }
 function search(){
   const query=el('search').value.trim().toLowerCase()
@@ -104,6 +107,7 @@ async function browse(choose){
   search()
   el('search').focus()
 }
+const desk=workbench(show,browse,problem)
 async function start(){
   message('正在载入场景',true)
   el('chooseMod').onclick=()=>browse(true).catch(problem)
@@ -124,6 +128,6 @@ async function start(){
   const bytes=await invoke('initial_data')
   if(bytes.byteLength)return show(decode(bytes))
   contours()
-  await browse(false)
+  await desk.start()
 }
 start().catch(problem)

@@ -1,6 +1,6 @@
 /*
  * [INPUT]: Three.js 视口、SCO 入口方向、选中点和对象整体范围
- * [OUTPUT]: 初始取景、全景、俯视、漫游控制和只读观察上下文
+ * [OUTPUT]: 初始取景、全景、俯视、带可选碰撞的漫游控制、标签视角恢复和资源清理
  * [POS]: 只移动相机，不改变对象、入口或地形
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -12,7 +12,7 @@ const direction=camera=>camera.getWorldDirection(new T.Vector3())
 const entry=rows=>rows.find(o=>o.kind==='entry'&&o.number===0)||rows.find(o=>o.kind==='entry')
 
 // ---- Z 轴朝上，入口局部 Y 轴是正前方。自由观察不替代游戏碰撞 ----
-function freeLook(canvas,camera,draw){
+function freeLook(canvas,camera,draw,signal,advance){
   const keys=new Set()
   let active=false,mouse,heading,pitch,raf,previous
   function orient(){
@@ -20,10 +20,10 @@ function freeLook(canvas,camera,draw){
     camera.lookAt(v([x,y,Math.sin(pitch)]).add(camera.position))
     draw()
   }
-  function start(eye,dir){
+  function start(eye,dir,angle=-.10){
     active=true
     heading=Math.atan2(dir.y,dir.x)
-    pitch=-.10
+    pitch=angle
     camera.position.copy(eye)
     orient()
   }
@@ -43,18 +43,18 @@ function freeLook(canvas,camera,draw){
     const axis=(p,n)=>Number(keys.has('Key'+p))-Number(keys.has('Key'+n))
     const delta=v([axis('W','S'),axis('A','D'),axis('E','Q')])
     delta.applyAxisAngle(camera.up,heading).normalize()
-    camera.position.addScaledVector(delta,distance)
+    advance(camera.position,delta.multiplyScalar(distance))
     draw()
     raf=keys.size?requestAnimationFrame(move):0
   }
-  window.addEventListener('blur',reset)
+  window.addEventListener('blur',reset,{signal})
   window.addEventListener('keydown',e=>{
     if(!active||e.altKey||e.ctrlKey||e.metaKey||e.target.matches('textarea,input,select'))return
     if(!/^(Key[WASDQE]|ShiftLeft)$/.test(e.code))return
     keys.add(e.code)
     if(!raf){previous=performance.now();raf=requestAnimationFrame(move)}
-  })
-  window.addEventListener('keyup',e=>keys.delete(e.code))
+  },{signal})
+  window.addEventListener('keyup',e=>keys.delete(e.code),{signal})
   canvas.addEventListener('pointerdown',e=>{
     if(!active||e.button!==0)return
     canvas.setPointerCapture(e.pointerId)
@@ -72,19 +72,20 @@ function freeLook(canvas,camera,draw){
     if(!active)return
     e.preventDefault()
     const step=e.deltaY*(e.deltaMode?0.18:0.009)
-    camera.position.addScaledVector(direction(camera),T.MathUtils.clamp(-step,-1.8,1.8))
+    advance(camera.position,direction(camera).multiplyScalar(T.MathUtils.clamp(-step,-1.8,1.8)))
     draw()
   },{passive:false})
   return {start,stop}
 }
 
-export function cameras(canvas,camera,data,bounds,extents,draw,onWalk){
+export function cameras(canvas,camera,data,bounds,extents,draw,onWalk,advance){
   const controls=new OrbitControls(camera,canvas)
   controls.screenSpacePanning=false
   controls.maxPolarAngle=Math.PI*.98
   controls.minDistance=.3
   controls.addEventListener('change',draw)
-  const look=freeLook(canvas,camera,draw)
+  const events=new AbortController()
+  const look=freeLook(canvas,camera,draw,events.signal,advance)
   const changes=data.added?.length?data.added.map(i=>data.proposed[i])
     :(data.removed||[]).map(i=>data.original[i])
   if(bounds.isEmpty())bounds.union(extents(changes))
@@ -148,6 +149,15 @@ export function cameras(canvas,camera,data,bounds,extents,draw,onWalk){
   function snapshot(){
     return {eye:camera.position.toArray(),direction:direction(camera).toArray(),walking:!controls.enabled}
   }
-  return {frame,fit,walk,home,snapshot,entry,
+  function restore(saved){
+    const eye=v(saved.eye),target=v(saved.target)
+    if(!saved.walking)return position(target,eye.clone().sub(target),eye.distanceTo(target))
+    previous=null
+    controls.target.copy(target)
+    mode(true)
+    look.start(eye,v(saved.direction),Math.asin(saved.direction[2]))
+  }
+  function destroy(){events.abort();look.stop();controls.dispose()}
+  return {frame,fit,walk,home,snapshot,entry,restore,destroy,
     get walking(){return !controls.enabled},get target(){return controls.target}}
 }

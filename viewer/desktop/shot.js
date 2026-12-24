@@ -1,5 +1,5 @@
 /*
- * [INPUT]: 当前三维帧、场景版本、选择原点、视角和操作来源
+ * [INPUT]: 当前三维帧、标签版本、场景版本、选择原点、视角和操作来源
  * [OUTPUT]: 带定位标记与简要场景信息的本地 PNG
  * [POS]: 仅在用户截图或 Agent 明确请求出图时调用
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
@@ -38,7 +38,7 @@ export function stamp({output,mark},info){
   const id=o?.id!=null?'#'+o.id+(original===null?'  新增':original!==o.id?'  原 #'+original:''):''
   const op=source?'  ops['+source.op_index+']'+(source.point_index!=null?' / '+(source.point_index+1):''):''
   const target=o?[o.name||o.kind,id+op,(o.id!=null&&!o.hit?'原点 XYZ  ':'选点 XYZ  ')+xyz(o.hit||o.position)].filter(Boolean).join('    '):'镜头  '+xyz(camera.eye)
-  const tag=[info.title,info.pending?'新方案':'原场景',info.scene,info.revision.slice(0,12)].join('   ·   ')
+  const tag=[info.title,info.pending?'草稿'+(info.version?' v'+info.version:''):'原场景',info.scene,info.revision.slice(0,12)].join('   ·   ')
   ctx.fillStyle='rgba(14,18,22,.92)'
   ctx.fillRect(0,0,width,69)
   ctx.font='600 14px -apple-system,system-ui,sans-serif'

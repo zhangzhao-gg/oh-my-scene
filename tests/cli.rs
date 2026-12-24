@@ -1,12 +1,14 @@
 /*
  * [INPUT]: 独立临时 MOD、合成 SCO 与双层 BRF 及实际可执行文件
- * [OUTPUT]: 场景读写、地形与水位、批量落点、编号、快照定位、旧备份撤销与来源断言
+ * [OUTPUT]: 草稿、网格、场景读写、地形与水位、批量落点、编号、快照定位、旧备份撤销与来源断言
  * [POS]: 隔离测试，不触碰游戏目录
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 use serde_json::{Value, json};
 use std::{fs, path::PathBuf, process::Command};
 use tempfile::TempDir;
+#[path = "workbench/cases.rs"]
+mod workbench;
 struct Fixture(TempDir);
 fn record(data: &mut Vec<u8>, kind: u32, name: &str, number: u32) {
     for n in [kind, 0, 0x1122abcd] {
@@ -66,6 +68,7 @@ impl Fixture {
     fn invoke(&self, args: &[&str], ok: bool) -> Value {
         let output = Command::new(env!("CARGO_BIN_EXE_oh-my-scene"))
             .current_dir(self.0.path())
+            .env("OH_MY_SCENE_HOME", self.0.path().join("workspace"))
             .args(args)
             .output()
             .unwrap();
@@ -444,7 +447,7 @@ fn line_is_atomic_and_preview_is_read_only() {
     assert_eq!(res["preview"]["pending"], true);
     assert_eq!(res["surface"], res["preview"]["surface"]);
     let preview = fs::read_to_string(f.0.path().join("line.html")).unwrap();
-    assert!(preview.contains("原场景") && preview.contains("新方案"));
+    assert!(preview.contains("原场景") && preview.contains("草稿"));
     let data = payload(&preview);
     assert_eq!(data["insertedBy"], json!([[0, 0], [0, 1], [0, 2]]));
     let reproduced = f.edit(&data["request"].to_string());

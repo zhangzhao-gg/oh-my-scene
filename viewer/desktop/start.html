@@ -1,9 +1,26 @@
 <!--
  [INPUT]: 桌面窗口、用户选定的 MOD 和场景列表
- [OUTPUT]: 本机打开、搜索、复制 Agent 提示词、只读载入和截图入口
+ [OUTPUT]: 本机打开、搜索、复制 Agent 提示词、多标签管理、应用草稿和截图入口
  [POS]: 由构建脚本注入桌面窗口
  [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 -->
+<nav id="workspace" hidden>
+  <div id="tabs" role="tablist" aria-label="已打开的草稿"></div>
+  <button id="plus" title="打开场景" aria-label="打开场景">＋</button>
+  <div id="saved" role="status"></div>
+  <button id="manager">草稿与历史</button>
+  <button id="apply" disabled>应用草稿</button>
+</nav>
+<dialog id="drafts">
+  <form method="dialog" class="heading"><strong>草稿与历史</strong><button aria-label="关闭">×</button></form>
+  <div id="operations">
+    <input id="draftName" maxlength="80" placeholder="草稿名称" aria-label="草稿名称">
+    <button id="rename">重命名</button><button id="fork">另存为新草稿</button>
+    <button id="discard">放弃草稿</button>
+  </div>
+  <section id="history"></section>
+  <section id="shelf"></section>
+</dialog>
 <section id="launch">
   <div id="ridge" aria-hidden="true"></div>
   <div id="welcome">

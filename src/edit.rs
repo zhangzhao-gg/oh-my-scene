@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 场景快照、地形与模型支撑面、带版本号的批量请求
- * [OUTPUT]: 布置请求与来源、变更清单、原始编号映射、模型支撑关系和复读校验
+ * [OUTPUT]: 空间操作、布置请求与来源、变更清单、原始编号映射、模型支撑关系和复读校验
  * [POS]: 无副作用批量编辑层
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -18,7 +18,7 @@ use std::collections::{BTreeMap, HashSet};
 #[serde(deny_unknown_fields)]
 pub struct Request {
     revision: String,
-    ops: Vec<Op>,
+    pub ops: Vec<Value>,
 }
 #[derive(Deserialize, Serialize, Clone)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
@@ -30,6 +30,8 @@ enum Op {
         at: Position,
         #[serde(default)]
         yaw: f32,
+        angles: Option<Vec3>,
+        align_ground: Option<bool>,
         scale: Option<Vec3>,
         #[serde(default)]
         variant: u32,
@@ -46,6 +48,20 @@ enum Op {
         scale: Option<Vec3>,
         #[serde(default)]
         variant: u32,
+    },
+    Passage {
+        number: u32,
+        menu: u32,
+        at: Position,
+        #[serde(default)]
+        yaw: f32,
+    },
+    Orient {
+        id: usize,
+        angles: Option<Vec3>,
+        align_ground: Option<f32>,
+        at: Option<Position>,
+        scale: Option<Vec3>,
     },
     Reindex {
         id: usize,
@@ -78,6 +94,7 @@ fn prop() -> String {
 }
 
 pub struct Plan {
+    pub spatial: Vec<Value>,
     pub request: Request,
     pub inserted_by: Vec<(usize, usize)>,
     pub review: layout::Review,
@@ -128,6 +145,68 @@ fn transform(
         support: at.and_then(Position::support),
     })
 }
+// ---- 角度单位为度，依次绕局部 X、Y、Z 旋转，按基向量存储 ----
+fn orient(
+    world: &World,
+    raw: &mut [u8],
+    at: Option<Position>,
+    angles: Option<Vec3>,
+    align: Option<f32>,
+) -> Result<()> {
+    let matrix = match (angles, align) {
+        (Some([roll, pitch, yaw]), None) => {
+            let (a, b) = roll.to_radians().sin_cos();
+            let (c, d) = pitch.to_radians().sin_cos();
+            let (e, f) = yaw.to_radians().sin_cos();
+            [
+                f * d,
+                e * d,
+                -c,
+                f * c * a - e * b,
+                e * c * a + f * b,
+                d * a,
+                f * c * b + e * a,
+                e * c * b - f * a,
+                d * b,
+            ]
+        }
+        (None, Some(yaw)) => {
+            let [x, y] = match at {
+                Some(p) => p.xy(),
+                None => {
+                    let [x, y, _] = Object::from_record(raw)?.position;
+                    [x, y]
+                }
+            };
+            let [a, b, c] = world
+                .land
+                .sample(&world.src.scene, [x, y])
+                .normal
+                .context("此处缺少地表法线")?;
+            let (e, f) = yaw.to_radians().sin_cos();
+            let u = c * f;
+            let v = c * e;
+            let w = -a * f - b * e;
+            let n = (u * u + v * v + w * w).sqrt();
+            ensure!(n > 0.0001, "坡度过大");
+            let [u, v, w] = [u / n, v / n, w / n];
+            [
+                u,
+                v,
+                w,
+                b * w - c * v,
+                c * u - a * w,
+                a * v - b * u,
+                a,
+                b,
+                c,
+            ]
+        }
+        _ => bail!("angles 与 align_ground 必须选一个"),
+    };
+    put(&mut raw[12..48], &matrix);
+    Ok(())
+}
 fn new_record(kind: u32, index: u32, name: &str, number: u32) -> Result<Vec<u8>> {
     ensure!(name.len() <= 4096 && name.is_ascii(), "无效场景资源名");
     let mut raw = vec![0; 84 + name.len()];
@@ -149,8 +228,8 @@ struct Batch {
 fn get(scene: &Scene, id: usize) -> Result<&Object> {
     let o = scene.objects.get(id).context("不存在此记录号")?;
     ensure!(
-        matches!(o.kind, "entry" | "prop" | "flora"),
-        "仅支持编辑入口、道具和植被"
+        matches!(o.kind, "entry" | "prop" | "flora" | "passage" | "item"),
+        "未使用记录不能编辑"
     );
     Ok(o)
 }
@@ -182,6 +261,8 @@ impl Batch {
                 name,
                 at,
                 yaw,
+                angles,
+                align_ground,
                 scale,
                 variant,
             } => {
@@ -189,17 +270,26 @@ impl Batch {
                     .definition(&kind, &name)
                     .context("资源名称缺失或同名，请先查 catalog")?;
                 ensure!((variant as usize) < def.meshes.len(), "无此变体");
-                let raw = new_record(
+                let mut raw = new_record(
                     if kind == "prop" { 0 } else { 4 },
                     def.index,
                     &def.name,
                     variant,
                 )?;
+                ensure!(angles.is_none() || yaw == 0., "angles 与 yaw 互斥");
+                let align = align_ground.unwrap_or(false).then_some(yaw);
+                orient(
+                    world,
+                    &mut raw,
+                    Some(at),
+                    angles.or_else(|| align.is_none().then_some([0., 0., yaw])),
+                    align,
+                )?;
                 self.inserts.push(transform(
                     world,
                     raw,
                     Some(at),
-                    Some(yaw),
+                    None,
                     Some(scale.unwrap_or([1.; 3])),
                 )?);
             }
@@ -224,6 +314,8 @@ impl Batch {
                         kind: kind.clone(),
                         name: name.clone(),
                         at: Position::Ground(xy),
+                        angles: None,
+                        align_ground: None,
                         yaw,
                         scale,
                         variant,
@@ -231,6 +323,34 @@ impl Batch {
                     self.stage(world, place)
                         .with_context(|| format!("line[{i}]"))?;
                 }
+            }
+            Op::Passage {
+                number,
+                menu,
+                at,
+                yaw,
+            } => {
+                ensure!(number <= 255 && menu <= 65535, "通道参数越界");
+                let mut raw = new_record(5, 0, "", number)?;
+                raw[68..72].copy_from_slice(&menu.to_le_bytes());
+                self.inserts
+                    .push(transform(world, raw, Some(at), Some(yaw), Some([1.; 3]))?);
+                self.warnings
+                    .push("新增通道请核对菜单、入口号和任务脚本".into());
+            }
+            Op::Orient {
+                id,
+                angles,
+                align_ground,
+                at,
+                scale,
+            } => {
+                let o = get(s, id)?;
+                ensure!(matches!(o.kind, "prop" | "flora"), "仅道具与植被可倾斜");
+                let mut raw = o.raw.clone();
+                orient(world, &mut raw, at, angles, align_ground)?;
+                let change = transform(world, raw, at, None, scale)?;
+                self.replace(id, Some(change))?;
             }
             Op::Reindex { id } => {
                 let o = get(s, id)?;
@@ -281,7 +401,7 @@ impl Batch {
             }
             Op::Duplicate { id, at, yaw, scale } => {
                 let o = get(s, id)?;
-                ensure!(o.kind != "entry", "请用 entry 指定新入口编号");
+                ensure!(matches!(o.kind, "prop" | "flora"), "仅道具与植被可复制");
                 let mut raw = o.raw.clone();
                 if p.conflict(o) {
                     reindex(p, o, &mut raw)?;
@@ -293,6 +413,9 @@ impl Batch {
             }
             Op::Remove { id } => {
                 let o = get(s, id)?;
+                if matches!(o.kind, "passage" | "item") {
+                    bail!("通道和物品仅允许移动")
+                }
                 if o.kind == "entry" {
                     bail!("入口可能被脚本引用，暂不允许删除")
                 }
@@ -374,8 +497,9 @@ impl Batch {
                     "before":old.map(|i|&src.scene.objects[i]),"after":new.map(|i|&check.objects[i])})
         }).collect();
         self.warnings
-            .push("保留原始寻路与地形，不自动消除穿插或更新碰撞。写入后请在游戏内验证。".into());
+            .push("只执行明确指定的地形和寻路修改。请在游戏内验证碰撞、通行和脚本。".into());
         Ok(Plan {
+            spatial: vec![],
             request,
             inserted_by,
             bytes,
@@ -402,10 +526,18 @@ pub fn plan(world: &World, request: Request) -> Result<Plan> {
         (1..=1000).contains(&request.ops.len()),
         "一次允许 1 至 1000 条操作"
     );
+    let mut report = vec![];
+    let prepared = crate::mesh::prepare(world, &request.ops, &mut report)?;
+    let edited = prepared.as_ref().map(|s| world.with_source(s));
+    let world = edited.as_ref().unwrap_or(world);
     let mut batch = Batch::default();
     // ---- 记录实际展开结果，查看器无需重复解释 line 或猜测新对象编号 ----
     let mut inserted_by = vec![];
     for (i, op) in request.ops.iter().cloned().enumerate() {
+        if crate::mesh::spatial(&op) {
+            continue;
+        }
+        let op = serde_json::from_value(op).with_context(|| format!("ops[{i}]"))?;
         let start = batch.inserts.len();
         batch
             .stage(world, op)
@@ -416,5 +548,8 @@ pub fn plan(world: &World, request: Request) -> Result<Plan> {
             "展开后超过 1000 条操作"
         );
     }
-    batch.finish(world, request, inserted_by)
+    let mut plan = batch.finish(world, request, inserted_by)?;
+    plan.spatial = report;
+    crate::mesh::finish(world, &mut plan)?;
+    Ok(plan)
 }

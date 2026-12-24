@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 本机 JSON、world.js、details.js 和可选的版本切换回调
- * [OUTPUT]: 原场景与新方案对照、图层、定位、提示词复制与手动复制回退、截图取点上下文
+ * [OUTPUT]: 原场景与草稿地形、寻路和对象对照、图层、定位、提示词复制与手动复制回退、截图取点上下文
  * [POS]: 桌面与离线快照共用的只读视口，提供取点和当前帧
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -19,7 +19,8 @@ export async function copyText(text,done){
     area.select()
   }
 }
-export function mount(data,onChange){
+export function mount(data,onChange,saved){
+  const events=new AbortController()
   el('scene').textContent=data.title
   el('scene').title=data.name
   document.title=data.title+' · oh-my-scene'
@@ -30,9 +31,12 @@ export function mount(data,onChange){
   if(data.mapOnly)for(const key of ['entry','passage'])enabled.add(key)
   const targets=data.proposed||data.original
   for(const id of [...(data.added||[]),data.focus]){
-    if(targets[id])enabled.add(layer(targets[id]))
+    if(targets[id]&&(!targets[id].hidden||id===data.focus))enabled.add(layer(targets[id]))
   }
-  for(const id of data.removed||[])enabled.add(layer(data.original[id]))
+  for(const id of data.removed||[])if(!data.original[id].hidden)enabled.add(layer(data.original[id]))
+  if(saved?.layers){enabled.clear();saved.layers.forEach(k=>enabled.add(k))}
+  const base=Object.fromEntries(Object.keys(data.alternate||{}).map(k=>[k,data[k]]))
+  if(data.alternate?.faces&&(!saved||saved.version!==data.tab?.version))enabled.add('nav')
   let rows,selected,pointInfo,highlights,pending,viewport,timer
   function notify(text,delay=2300){
     clearTimeout(timer)
@@ -50,6 +54,7 @@ export function mount(data,onChange){
   function layers(){
     el('layers').replaceChildren()
     const counts={grid:1,ground:+!!data.ground,water:+!!data.ground?.river,nav:data.faces.length,diff:highlights.length}
+    counts.collision=counts.avoid=rows.filter(o=>data.bodies?.[o.body]).length
     for(const o of rows)counts[layer(o)]=(counts[layer(o)]||0)+1
     for(const k of Object.keys(names)){
       if(!counts[k])continue
@@ -95,6 +100,8 @@ export function mount(data,onChange){
   function show(next){
     if(next===pending)return
     pending=next
+    Object.assign(data,next?data.alternate:base)
+    viewport.surface()
     rows=next?data.proposed:data.original
     highlights=(next?data.added:data.removed)||[]
     el('before').setAttribute('aria-pressed',!next)
@@ -122,7 +129,7 @@ export function mount(data,onChange){
   function source(o){
     if(!pending||o?.id==null||!highlights.includes(o.id))return null
     if(o.original_id!=null){
-      const index=data.request.ops.findIndex(op=>op.id===o.original_id&&op.op!=='duplicate')
+      const index=data.request.ops.findIndex(op=>op.id===o.original_id&&['move','orient','reindex'].includes(op.op))
       return index<0?null:{op_index:index}
     }
     const start=rows.length-data.insertedBy.length
@@ -130,7 +137,7 @@ export function mount(data,onChange){
     return {op_index,point_index}
   }
   function context(){
-    return {camera:viewport?.snapshot(),scene:data.name,title:data.title,revision:data.revision,pending,
+    return {camera:viewport?.snapshot(),scene:data.name,title:data.title,revision:data.revision,pending,tab_id:data.tab?.id,version:data.tab?.version,draft:data.tab?.name,
       source:source(selected),
       selection:selected??null,at:placement(selected),terrain:pointInfo??null,water_level:data.surface.water_plane_z,water_source:data.surface.water_source}
   }
@@ -154,7 +161,7 @@ export function mount(data,onChange){
     el('before').onclick=()=>show(false)
     el('after').onclick=()=>show(true)
     el('compare').hidden=!data.proposed
-    if(data.proposed)el('home').querySelector('span').textContent='看改动'
+    el('home').querySelector('span').textContent=data.proposed?'看改动':'初始视角'
     for(const node of document.querySelectorAll('[aria-controls]')){
       node.onclick=()=>panel(node.getAttribute('aria-expanded')==='true'?null:node.getAttribute('aria-controls'))
     }
@@ -165,14 +172,18 @@ export function mount(data,onChange){
       if(e.key!=='Escape'||el('manual').open)return
       if(!document.querySelector('.panel:not([hidden])')&&viewport.snapshot().walking)viewport.walk(null,rows)
       select(null)
-    })
-    show(!!data.proposed)
-    if(data.focus!=null)select(rows[data.focus])
+    },{signal:events.signal})
+    show(!!data.proposed&&(saved?.version!==data.tab?.version||saved?.pending!==false))
+    viewport.restore(saved?.camera)
+    if(!saved&&data.focus!=null)select(rows[data.focus])
     if(data.mapOnly)notify('简图模式 · 模型以标记显示')
     else if(!data.ground&&!data.models[data.interior]?.length)notify('未还原地形，可在场景信息中查看原因')
   }
   start()
-  return {notify,context,frame:viewport.frame}
+  return {notify,context,frame:viewport.frame,
+    save:()=>({version:data.tab?.version,camera:viewport.save(),layers:[...enabled],pending:data.proposed?pending:null}),
+    destroy(){events.abort();clearTimeout(timer);viewport.destroy();el('status').hidden=true;onWalk(false);panel(null)}
+  }
 }
 
 const payload=el('payload')

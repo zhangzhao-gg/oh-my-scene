@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 战团 SCO 二进制及旧版只含入口的无头记录
- * [OUTPUT]: 对象、寻路网格、地表高差与笔刷、原始尾段位置和三角面采样
+ * [OUTPUT]: 对象、寻路网格、地表高差与笔刷、原始涂层、边、标记和尾段位置和三角面采样
  * [POS]: 保留未编辑字节的读取层
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -27,11 +27,16 @@ pub struct Scene {
     pub objects: Vec<Object>,
     pub tail: usize,
     pub vertices: Vec<Vec3>,
+    pub edges: Vec<[i32; 5]>,
+    pub face_edges: Vec<Vec<u32>>,
+    pub tags: Vec<(u32, Option<u32>)>,
+    pub terrain_at: usize,
     pub faces: Vec<Vec<usize>>,
     pub terrain: Option<Edits>,
 }
 pub struct Edits {
     pub size: [usize; 2],
+    pub raw: Vec<(i32, String, Vec<u8>)>,
     pub elevation: Vec<f32>,
     pub layers: Vec<(String, Vec<u8>)>,
 }
@@ -112,7 +117,13 @@ impl<'a> Reader<'a> {
             scene.vertices.push(nav.floats()?);
         }
         let edges = nav.count(4_000_000)?;
-        nav.take(edges * 20)?;
+        for _ in 0..edges {
+            let mut e = [0; 5];
+            for v in &mut e {
+                *v = nav.int()? as i32;
+            }
+            scene.edges.push(e);
+        }
         for _ in 0..nav.count(1_000_000)? {
             let n = nav.count(1024)?;
             ensure!(n >= 3, "无效寻路面");
@@ -122,10 +133,15 @@ impl<'a> Reader<'a> {
                 ensure!(id < scene.vertices.len(), "寻路面顶点越界");
                 face.push(id);
             }
-            nav.take(n * 4)?;
-            if nav.int()? != 0 {
-                nav.take(4)?;
+            let mut refs = Vec::with_capacity(n);
+            for _ in 0..n {
+                refs.push(nav.int()?);
             }
+            scene.face_edges.push(refs);
+            let flag = nav.int()?;
+            scene
+                .tags
+                .push((flag, (flag != 0).then(|| nav.int()).transpose()?));
             scene.faces.push(face)
         }
         ensure!(nav.rest() == 0, "寻路段大小不符");
@@ -153,10 +169,14 @@ impl<'a> Reader<'a> {
         Ok(())
     }
     fn layer(&mut self, edits: &mut Edits, cells: usize) -> Result<()> {
+        let start = self.pos();
         let id = self.int()? as i32;
         let len = self.count(4096)?;
         let name = String::from_utf8_lossy(self.take(len)?).to_ascii_lowercase();
-        if self.int()? == 0 {
+        edits.raw.push((id, name.clone(), vec![]));
+        let active = self.int()?;
+        if active == 0 {
+            edits.raw.last_mut().unwrap().2 = self.0.get_ref()[start..self.pos()].to_vec();
             return Ok(());
         }
         match id {
@@ -186,7 +206,9 @@ impl<'a> Reader<'a> {
                 edits.layers.push((name, values));
                 Ok(())
             }
-        }
+        }?;
+        edits.raw.last_mut().unwrap().2 = self.0.get_ref()[start..self.pos()].to_vec();
+        Ok(())
     }
     fn terrain(&mut self) -> Result<Edits> {
         ensure!(self.int()? == 0xff4ad1a6, "未知地表标记");
@@ -196,6 +218,7 @@ impl<'a> Reader<'a> {
         let size = [self.count(1024)?, self.count(1024)?];
         let mut edits = Edits {
             size,
+            raw: vec![],
             elevation: Vec::new(),
             layers: Vec::new(),
         };
@@ -238,6 +261,10 @@ impl Scene {
             version,
             objects,
             tail: r.pos(),
+            edges: vec![],
+            face_edges: vec![],
+            tags: vec![],
+            terrain_at: 0,
             vertices: vec![],
             faces: vec![],
             terrain: None,
@@ -245,6 +272,7 @@ impl Scene {
         if version == 4 && r.rest() > 0 {
             r.nav(&mut s)?;
         }
+        s.terrain_at = r.pos();
         if r.rest() > 0 {
             s.terrain = Some(r.terrain()?);
         }

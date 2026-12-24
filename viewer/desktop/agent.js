@@ -9,6 +9,7 @@ export function visibleScene(data,pending){
   const counts={}
   for(const row of rows)counts[row.kind]=(counts[row.kind]||0)+1
   return {
+    tab_id:data.tab?.id,version:data.tab?.version,draft:data.tab?.name,
     scene:data.name,title:data.title,revision:data.revision,pending,
     count:rows.length,counts,nav_faces:data.faces.length,surface:data.surface,
     request:pending?data.request:null,

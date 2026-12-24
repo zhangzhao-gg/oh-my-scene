@@ -1,13 +1,15 @@
 /*
  * [INPUT]: MOD 路径、CLI 参数、JSON 请求或请求文件
- * [OUTPUT]: 场景检查、地表与模型多层查询、变更计划、确认写入、桌面窗口、PNG 截图、位置读取与当前窗口查询与共用的 Agent 说明
+ * [OUTPUT]: 创建克隆、网格读写、场景检查、地表与模型多层查询、变更计划、确认写入、桌面窗口、PNG 截图、截图位置、标签、草稿与通用 Agent 说明
  * [POS]: 独立场景工具入口
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 #[cfg(feature = "desktop")]
 mod desktop;
+mod draft;
 mod edit;
 mod layout;
+mod mesh;
 mod preview;
 mod project;
 mod sco;
@@ -47,6 +49,23 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Command {
+    /// 创建空 v4 SCO 或克隆已有场景，不覆盖，不修改场景声明
+    Create {
+        scene: String,
+        #[arg(long)]
+        from: Option<String>,
+        #[arg(long)]
+        apply: Option<String>,
+    },
+    /// 读取原场景或草稿的寻路网格、地形与入口连通性
+    Mesh(mesh::Query),
+    /// 读取所有标签和草稿，包括已关闭的草稿
+    Tabs,
+    /// 按固定 ID 操作独立草稿
+    Draft {
+        #[command(subcommand)]
+        action: draft::cli::Action,
+    },
     /// 打开桌面应用并选择场景
     Browse,
     /// 读取最近激活的桌面窗口，不需要指定 MOD
@@ -97,7 +116,7 @@ enum Command {
         /// 规划时同时生成只读验收快照
         #[arg(long, conflicts_with = "apply")]
         out: Option<PathBuf>,
-        /// 在独立桌面窗口查看，不写入场景
+        /// 保存新标签并打开桌面查看，不写入场景
         #[arg(long, conflicts_with = "apply")]
         open: bool,
     },
@@ -123,8 +142,8 @@ enum Command {
         focus: Option<usize>,
     },
 }
-#[derive(Args)]
-struct Filter {
+#[derive(Args, Clone)]
+pub(crate) struct Filter {
     scene: String,
     #[arg(long)]
     kind: Option<String>,
@@ -156,6 +175,14 @@ fn water_level(s: &str) -> std::result::Result<f32, String> {
 }
 fn inspect(p: &Project, f: Filter, level: Option<f32>) -> Result<Value> {
     let src = p.load(&f.scene)?;
+    inspect_source(p, &src, &f, level)
+}
+fn inspect_source(
+    p: &Project,
+    src: &project::Snapshot,
+    f: &Filter,
+    level: Option<f32>,
+) -> Result<Value> {
     let s = &src.scene;
     if let Some(v) = &f.near {
         ensure!(
@@ -203,7 +230,7 @@ fn inspect(p: &Project, f: Filter, level: Option<f32>) -> Result<Value> {
     Ok(
         json!({"scene":src.name,"title":p.title(&src.name),"revision":src.revision,"version":s.version,"counts":counts,"conflicts":conflicts,
         "site":p.sites[&src.name],"bindings":bindings,"terrain":s.terrain.as_ref().map(|g|g.size),
-        "surface":terrain::Landscape::read(&p.sites[&src.name],&src,level).summary(),
+        "surface":terrain::Landscape::read(&p.sites[&src.name],src,level).summary(),
         "nav_faces":s.faces.len(),"matches":total,"objects":rows}),
     )
 }
@@ -320,6 +347,15 @@ fn catalog(p: &Project, query: &Option<String>) -> Value {
     json!(items.collect::<Vec<_>>())
 }
 fn run(cli: Cli) -> Result<Value> {
+    if let Command::Mesh(ref q) = cli.cmd {
+        return mesh::query(&cli, q);
+    }
+    if let Command::Draft { action } = &cli.cmd {
+        return draft::cli::run(&cli, action);
+    }
+    if matches!(cli.cmd, Command::Tabs) {
+        return Ok(draft::read()?.index());
+    }
     if let Command::Current { objects, all } = cli.cmd {
         return session::current(objects, all);
     }
@@ -328,6 +364,9 @@ fn run(cli: Cli) -> Result<Value> {
     }
     let p = Project::open(&cli.module)?;
     match cli.cmd {
+        Command::Create { scene, from, apply } => {
+            store::create(&p, &scene, from.as_deref(), apply.as_deref())
+        }
         Command::List { query } => Ok(list(&p, &query)),
         Command::Catalog { query } => Ok(catalog(&p, &query)),
         Command::Inspect(f) => inspect(&p, f, cli.water_level),
@@ -362,12 +401,26 @@ fn run(cli: Cli) -> Result<Value> {
             let mut result = store::transaction(&p, &s, &plan.bytes, false, apply.as_deref())?;
             if open || out.is_some() {
                 result["preview"] =
-                    preview::render(&world, Some(&plan), out.as_deref(), open, false, None)?;
+                    preview::render(&world, Some(&plan), out.as_deref(), open, false, None, None)?;
             }
             result["changes"] = Value::Array(plan.changes);
             result["warnings"] = json!(plan.warnings);
             result["review"] = json!(plan.review);
-            result["surface"] = world.land.summary();
+            result["spatial"] = json!(plan.spatial);
+            result["surface"] = if plan.spatial.iter().any(|v| {
+                v["op"]
+                    .as_str()
+                    .is_some_and(|op| op.starts_with("terrain."))
+            }) {
+                terrain::Landscape::for_scene(
+                    &p.sites[&s.name],
+                    &sco::Scene::parse(&plan.bytes)?,
+                    cli.water_level,
+                )
+                .summary()
+            } else {
+                world.land.summary()
+            };
             Ok(result)
         }
         Command::Undo { scene, apply } => {
@@ -398,9 +451,16 @@ fn run(cli: Cli) -> Result<Value> {
                 open || out.is_none(),
                 map_only,
                 focus,
+                None,
             )
         }
-        Command::Skill | Command::Browse | Command::Current { .. } | Command::Locate { .. } => {
+        Command::Mesh(_)
+        | Command::Tabs
+        | Command::Draft { .. }
+        | Command::Skill
+        | Command::Browse
+        | Command::Current { .. }
+        | Command::Locate { .. } => {
             unreachable!()
         }
     }

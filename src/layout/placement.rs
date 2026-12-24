@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 请求坐标、变换后的候选模型、地面水深、模型或寻路面命中
- * [OUTPUT]: 可复用的落点请求、显式 XYZ 或由 XY 推导的底座原点
+ * [OUTPUT]: 地表法线查询所用 XY、可复用的落点请求、显式 XYZ 或由 XY 推导的底座原点
  * [POS]: 所有摆放、移动和复制的统一落点语义
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -50,6 +50,13 @@ enum Anchor {
 }
 
 impl Position {
+    pub fn xy(self) -> [f32; 2] {
+        match self {
+            Self::Ground(p) => p,
+            Self::Exact([x, y, _]) => [x, y],
+            Self::Snap(s) => s.xy,
+        }
+    }
     pub fn support(self) -> Option<Model> {
         if let Self::Snap(s) = self {
             s.model

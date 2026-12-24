@@ -1,12 +1,13 @@
 /*
  * [INPUT]: 场景声明、SCO 编辑层、生成器、涂层和可选的实测水位
- * [OUTPUT]: 带适用范围和原因的地形、同 XY 位置的地面/水深/寻路高度
+ * [OUTPUT]: 图层编号、带适用范围和原因的地形、同 XY 位置的地面/水深/寻路高度
  * [POS]: 查看、布置和校验共享的空间参考
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 mod generate;
 mod noise;
 mod paint;
+pub(crate) use paint::KINDS;
 mod river;
 mod tables;
 
@@ -77,8 +78,11 @@ impl Source {
 }
 impl Landscape {
     pub fn read(site: &Site, s: &Snapshot, level: Option<f32>) -> Self {
+        Self::for_scene(site, &s.scene, level)
+    }
+    pub fn for_scene(site: &Site, s: &Scene, level: Option<f32>) -> Self {
         let declared = site.water_level;
-        match Terrain::build(site, &s.scene, level) {
+        match Terrain::build(site, s, level) {
             Ok(mesh) => Self {
                 mesh: Some(mesh),
                 reason: None,

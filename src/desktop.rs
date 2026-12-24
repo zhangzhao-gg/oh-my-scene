@@ -1,10 +1,10 @@
 /*
  * [INPUT]: CLI 私有管道或用户选择的 MOD、共用的场景快照与 Tauri 2
- * [OUTPUT]: 本机应用窗口、场景检索、只读预览、通用 Agent 提示词、当前窗口摘要与 PNG 文件
- * [POS]: 桌面边界，仅注册查看命令，场景事务由 CLI 独占
+ * [OUTPUT]: 本机应用窗口、场景检索、工作簿预览、确认应用、通用 Agent 提示词、当前窗口摘要与 PNG 文件
+ * [POS]: 单窗口桌面，只有已展示的草稿可经本机确认进入事务
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
-use crate::{layout::World, preview, project::Project, store};
+use crate::{draft, project::Project, store};
 use anyhow::{Context, Result, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
@@ -21,6 +21,7 @@ type Reply<T> = std::result::Result<T, String>;
 const PIPE: &str = "--desktop-snapshot";
 struct Session {
     window: crate::session::Window,
+    viewed: Mutex<Option<(String, u64, String)>>,
     initial: Mutex<Option<Vec<u8>>>,
     root: Mutex<Option<PathBuf>>,
     game: Mutex<Option<PathBuf>>,
@@ -53,6 +54,28 @@ pub fn present(root: &Path, data: &Value, capture: Option<&Path>) -> Result<()> 
     if capture.is_some() {
         ensure!(child.wait()?.success(), "桌面截图失败");
     }
+    Ok(())
+}
+fn signal() -> Result<()> {
+    let path = draft::base()?.join("raise");
+    store::temp(&path, b"open")?.persist(path)?;
+    Ok(())
+}
+pub fn wake() -> Result<()> {
+    let guard = draft::lock("desktop.lock")?;
+    match guard.try_lock() {
+        Err(std::fs::TryLockError::WouldBlock) => return signal(),
+        Err(e) => return Err(e.into()),
+        Ok(()) => drop(guard),
+    }
+    let mut command = Command::new(env::current_exe()?.canonicalize()?);
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
     Ok(())
 }
 pub fn startup() -> Option<Result<()>> {
@@ -97,7 +120,14 @@ fn visible_scene(state: State<'_, Session>, scene: Option<Value>) -> Reply<()> {
     if state.capture.is_some() {
         return Ok(());
     }
-    let module = get(&state.root)?;
+    let module = match scene.as_ref().and_then(|v| v["tab_id"].as_str()) {
+        Some(id) => Some(
+            draft::read()
+                .and_then(|b| Ok(b.tab(id)?.module.clone()))
+                .map_err(|e| e.to_string())?,
+        ),
+        None => get(&state.root)?,
+    };
     let data = module.map(|root| {
         let mut data = scene.unwrap_or_else(|| json!({"scene":null}));
         data["module"] = json!(root);
@@ -159,20 +189,130 @@ async fn base_folder(state: State<'_, Session>) -> Reply<bool> {
     Ok(true)
 }
 #[tauri::command]
-async fn load_scene(state: State<'_, Session>, scene: String) -> Reply<Response> {
-    let root = get(&state.root)?.ok_or("请先打开 MOD")?;
+fn workspace(window: tauri::Window) -> Reply<Value> {
+    let path = draft::base().map_err(|e| e.to_string())?.join("raise");
+    if std::fs::remove_file(path).is_ok() {
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+    draft::read().map(|b| b.index()).map_err(|e| e.to_string())
+}
+async fn background<T: Send + 'static>(f: impl FnOnce() -> Result<T> + Send + 'static) -> Reply<T> {
+    tauri::async_runtime::spawn_blocking(f)
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| format!("{e:#}"))
+}
+#[tauri::command]
+async fn load_tab(state: State<'_, Session>, id: String, version: u64) -> Reply<Response> {
+    let (bytes, token, root, game) = background(move || {
+        let b = draft::read()?;
+        let t = b.tab(&id)?;
+        t.guard(version)?;
+        let mut data = t.preview()?;
+        let token = data["confirmation"]
+            .as_str()
+            .map(|v| (id, version, v.to_owned()));
+        data.as_object_mut().unwrap().remove("confirmation");
+        Ok((
+            serde_json::to_vec(&data)?,
+            token,
+            t.module.clone(),
+            t.game.clone(),
+        ))
+    })
+    .await?;
+    *state.root.lock().map_err(|_| "目录状态不可用")? = Some(root);
+    if game.is_some() {
+        *state.game.lock().map_err(|_| "本体目录不可用")? = game;
+    }
+    *state.viewed.lock().map_err(|_| "预览状态不可用")? = token;
+    Ok(Response::new(bytes))
+}
+#[tauri::command]
+async fn tab_action(
+    state: State<'_, Session>,
+    action: String,
+    id: Option<String>,
+    version: Option<u64>,
+    name: Option<String>,
+    at: Option<u64>,
+) -> Reply<Value> {
+    let root = get(&state.root)?;
     let game = get(&state.game)?;
     let level = state.level;
-    tauri::async_runtime::spawn_blocking(move || -> Result<Response> {
-        let p = Project::open(&root)?;
-        let s = p.load(&scene)?;
-        let w = World::read(&p, &s, game.as_deref(), level, true);
-        let data = preview::snapshot(&w, None, false, None)?;
-        Ok(Response::new(serde_json::to_vec(&data)?))
+    if action == "select" {
+        draft::activate(id.as_deref()).map_err(|e| e.to_string())?;
+        return Ok(Value::Null);
+    }
+    let id = id.ok_or("缺少标签")?;
+    let token = if action == "apply" {
+        let (seen, seq, key) = get(&state.viewed)?.ok_or("请先查看草稿")?;
+        if seen != id || Some(seq) != version {
+            return Err("当前草稿已切换，请重新查看".into());
+        }
+        let b = draft::read().map_err(|e| e.to_string())?;
+        let t = b.tab(&id).map_err(|e| e.to_string())?;
+        let message = format!(
+            "将「{}」第 {} 版写入 {} 的 {}。原文件会自动备份，同一场景的其他草稿可能需要重新核对。",
+            t.name,
+            seq,
+            t.module.display(),
+            t.scene
+        );
+        let ok = rfd::AsyncMessageDialog::new()
+            .set_title("应用草稿")
+            .set_description(message)
+            .set_buttons(rfd::MessageButtons::OkCancelCustom(
+                "应用草稿".into(),
+                "取消".into(),
+            ))
+            .show()
+            .await;
+        if ok != rfd::MessageDialogResult::Ok
+            && !matches!(ok,rfd::MessageDialogResult::Custom(ref s) if s=="应用草稿")
+        {
+            return Ok(Value::Null);
+        }
+        if get(&state.viewed)?.as_ref() != Some(&(seen, seq, key.clone()))
+            || draft::read().map_err(|e| e.to_string())?.active.as_ref() != Some(&id)
+        {
+            return Err("确认期间切换了标签，请重新核对草稿".into());
+        }
+        Some(key)
+    } else {
+        None
+    };
+    background(move || {
+        if action == "new" {
+            let p = Project::open(&root.context("请选择 MOD")?)?;
+            let s = p.load(&id)?;
+            return draft::Source {
+                project: &p,
+                scene: &s,
+                game: game.as_deref(),
+                level,
+            }
+            .create(name.as_deref(), None, None, false, true);
+        }
+        if action == "close" {
+            draft::close(&id)?;
+            return Ok(Value::Null);
+        }
+        let b = draft::read()?;
+        let t = b.tab(&id)?;
+        if action == "history" {
+            return Ok(json!(t.history));
+        }
+        t.action(
+            version.context("缺少版本")?,
+            &action,
+            name.as_deref(),
+            at,
+            token.as_deref(),
+        )
     })
     .await
-    .map_err(|e| e.to_string())?
-    .map_err(|e| format!("{e:#}"))
 }
 
 fn save(path: &Path, image: &str, point: &Value) -> Result<()> {
@@ -186,7 +326,7 @@ fn save(path: &Path, image: &str, point: &Value) -> Result<()> {
         .strip_prefix("data:image/png;base64,")
         .context("截图格式无效")?;
     ensure!(data.len() < 96 * 1024 * 1024, "截图过大");
-    let bytes = preview::annotate(&STANDARD.decode(data)?, point)?;
+    let bytes = crate::preview::annotate(&STANDARD.decode(data)?, point)?;
     store::temp(path, &bytes)?.persist_noclobber(path)?;
     Ok(())
 }
@@ -233,6 +373,19 @@ fn launch(
     level: Option<f32>,
     capture: Option<PathBuf>,
 ) -> Result<()> {
+    let _instance = if capture.is_none() {
+        let file = draft::lock("desktop.lock")?;
+        match file.try_lock() {
+            Ok(()) => Some(file),
+            Err(std::fs::TryLockError::WouldBlock) => {
+                signal()?;
+                return Ok(());
+            }
+            Err(e) => return Err(e.into()),
+        }
+    } else {
+        None
+    };
     let mut ctx = tauri::generate_context!();
     let exporting = capture.is_some();
     if exporting {
@@ -243,6 +396,7 @@ fn launch(
     tauri::Builder::default()
         .manage(Session {
             window: Default::default(),
+            viewed: Default::default(),
             initial: Mutex::new(initial),
             root: Mutex::new(root),
             game: Mutex::new(game),
@@ -277,7 +431,9 @@ fn launch(
             visible_scene,
             library,
             base_folder,
-            load_scene,
+            workspace,
+            load_tab,
+            tab_action,
             capturing,
             save_frame
         ])

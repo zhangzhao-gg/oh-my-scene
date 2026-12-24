@@ -1,6 +1,6 @@
 /*
  * [INPUT]: BRF 首帧分件包围盒、面索引与 SCO 的 XYZ 基向量
- * [OUTPUT]: 世界坐标变换、底座高度、分离轴检测与三角面复核
+ * [OUTPUT]: 世界坐标变换、底座高度、分离轴检测与三角面复核和寻路净空
  * [POS]: 离线几何检查，不依赖渲染器或物理引擎
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -18,26 +18,51 @@ fn sub(a: Vec3, b: Vec3) -> Vec3 {
 fn cross([x, y, z]: Vec3, [i, j, k]: Vec3) -> Vec3 {
     [y * k - z * j, z * i - x * k, x * j - y * i]
 }
-pub(super) fn axes(o: &Object) -> [Vec3; 3] {
+pub(crate) fn axes(o: &Object) -> [Vec3; 3] {
     std::array::from_fn(|i| std::array::from_fn(|j| o.rotation[i * 3 + j] * o.scale[i]))
 }
-pub(super) fn point(origin: Vec3, axes: [Vec3; 3], p: Vec3) -> Vec3 {
+pub(crate) fn point(origin: Vec3, axes: [Vec3; 3], p: Vec3) -> Vec3 {
     std::array::from_fn(|k| origin[k] + axes[0][k] * p[0] + axes[1][k] * p[1] + axes[2][k] * p[2])
 }
 fn normals(edges: [Vec3; 3]) -> [Vec3; 3] {
     std::array::from_fn(|i| cross(edges[(i + 1) % 3], edges[(i + 2) % 3]))
 }
 const UP: Vec3 = [0., 0., 1.];
-pub(super) fn slope([a, b, c]: [Vec3; 3]) -> f32 {
+pub(crate) fn slope([a, b, c]: [Vec3; 3]) -> f32 {
     let [x, y, z] = cross(sub(b, a), sub(c, a));
     x.hypot(y).atan2(z.abs()).to_degrees()
 }
 #[derive(Clone, Copy)]
-pub(super) struct Shape {
+pub(crate) struct Shape {
     center: Vec3,
     half: [Vec3; 3],
 }
 impl Shape {
+    pub fn box_of(points: &[Vec3], pad: f32) -> Self {
+        let lo: Vec3 = std::array::from_fn(|i| {
+            points.iter().map(|v| v[i]).fold(f32::INFINITY, f32::min) - pad
+        });
+        let hi: Vec3 = std::array::from_fn(|i| {
+            points
+                .iter()
+                .map(|v| v[i])
+                .fold(f32::NEG_INFINITY, f32::max)
+                + pad
+        });
+        let center = std::array::from_fn(|i| (lo[i] + hi[i]) * 0.5);
+        let half = std::array::from_fn(|i| {
+            let mut v = [0.; 3];
+            v[i] = (hi[i] - lo[i]).max(0.02) * 0.5;
+            v
+        });
+        Self { center, half }
+    }
+    pub fn corridor([x, y, z]: Vec3, r: f32, height: f32) -> Self {
+        Self {
+            center: [x, y, z + height * 0.5],
+            half: [[r, 0., 0.], [0., r, 0.], [0., 0., height * 0.5]],
+        }
+    }
     pub fn of(world: &World, o: &Object) -> Option<Self> {
         if matches!(o.kind, "entry" | "passage") {
             let [x, y, z] = o.position;
@@ -117,7 +142,7 @@ impl Shape {
             .iter()
             .any(|&u| other.half.iter().any(|&v| separated(cross(u, v))))
     }
-    fn triangle(&self, tri: [Vec3; 3]) -> bool {
+    pub(crate) fn triangle(&self, tri: [Vec3; 3]) -> bool {
         let [a, b, c] = tri.map(|p| sub(p, self.center));
         let edges = [sub(b, a), sub(c, b), sub(a, c)];
         let apart = |axis: Vec3| {
@@ -136,7 +161,7 @@ impl Shape {
 
 // ---- 先用方向包围盒排除，再逐面检查，避免将空门洞误报成实墙 ----
 #[derive(Default)]
-pub(super) struct Faces {
+pub(crate) struct Faces {
     cache: BTreeMap<usize, Option<Geometry>>,
     vertices: usize,
     remaining: Option<usize>,

@@ -1,6 +1,6 @@
 /*
- * [INPUT]: SCO 旋转基、BRF 模型、ground.js 地形与河面、camera.js 相机控制
- * [OUTPUT]: 只读实例、阴影、室内剖切、按层拾取、定位截图和地形信息
+ * [INPUT]: BRF 碰撞体、SCO 旋转基、BRF 模型、ground.js 地形与河面、camera.js 相机控制
+ * [OUTPUT]: 只读实例、阴影、室内剖切、按层拾取、定位截图、视角恢复、资源释放与双版本地形和寻路
  * [POS]: 本地 Three.js 视口
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -45,6 +45,63 @@ function navigation(data) {
   return floor
 }
 
+// ---- 以 BRF 静态碰撞面限制相机移动，球与胶囊用包围盒 ----
+function blockers(scene,bodies={}){
+  let enabled=false,solids=[]
+  const layer=new T.Group()
+  const paint=new T.MeshBasicMaterial({color:0xff8062,transparent:true,opacity:.32,side:T.DoubleSide,depthWrite:false})
+  layer.visible=false
+  scene.add(layer)
+  function clear(){
+    for(const child of layer.children)child.geometry.dispose()
+    layer.clear()
+    solids=[]
+  }
+  function build(rows){
+    clear()
+    const points=[]
+    for(const o of rows){
+      const body=bodies[o.body]
+      if(!body)continue
+      const m=matrix(o),at=p=>v(p).applyMatrix4(m)
+      const box=new T.Box3()
+      const tris=body.triangles.map(t=>{
+        const abc=t.map(at)
+        for(const p of abc){box.expandByPoint(p);points.push(p.x,p.y,p.z)}
+        return new T.Triangle(...abc)
+      })
+      if(tris.length)solids.push({box,tris})
+      for(const [a,b,r] of body.capsules){
+        const box=new T.Box3().setFromPoints([at(a),at(b)]).expandByScalar(r*Math.max(...o.scale.map(Math.abs)))
+        const size=box.getSize(new T.Vector3())
+        const mesh=new T.Mesh(new T.BoxGeometry(size.x,size.y,size.z),paint)
+        box.getCenter(mesh.position)
+        layer.add(mesh)
+        solids.push({box})
+      }
+    }
+    const geo=new T.BufferGeometry()
+    geo.setAttribute('position',new T.Float32BufferAttribute(points,3))
+    layer.add(new T.Mesh(geo,paint))
+  }
+  function advance(eye,offset){
+    if(!enabled)return eye.add(offset)
+    const steps=Math.max(1,Math.ceil(offset.length()/.18))
+    const delta=offset.clone().divideScalar(steps)
+    const probe=new T.Box3(),size=new T.Vector3(.56,.56,1.5)
+    for(let i=0;i<steps;i++){
+      const p=eye.clone().add(delta)
+      probe.setFromCenterAndSize(p.add(new T.Vector3(0,0,-.63)),size)
+      if(solids.some(s=>probe.intersectsBox(s.box)&&(!s.tris||s.tris.some(t=>probe.intersectsTriangle(t)))))break
+      eye.add(delta)
+    }
+  }
+  return {build,advance,visibility(allowed){
+    layer.visible=allowed.has('collision')
+    enabled=allowed.has('avoid')
+  },destroy(){clear();paint.dispose()}}
+}
+
 export function world(host,data,pick,onWalk) {
   const renderer=new T.WebGLRenderer({antialias:true})
   renderer.setPixelRatio(Math.min(window.devicePixelRatio,2))
@@ -66,18 +123,18 @@ export function world(host,data,pick,onWalk) {
   const grid=new T.GridHelper(2000,200,0x506171,0x323f4b)
   grid.rotation.x=Math.PI/2
   grid.position.z=-.12
-  const nav=navigation(data)
+  let nav=navigation(data)
   const ring=new T.Mesh(new T.TorusGeometry(1,.055,8,40),
     new T.MeshBasicMaterial({color:0xffd381,depthTest:false,depthWrite:false,transparent:true}))
   ring.renderOrder=5
   ring.visible=false
   scene.add(grid,nav,ring)
 
-  let queued=false
+  let queued=false,dead=false
   function draw(){
-    if(queued)return
+    if(queued||dead)return
     queued=true
-    requestAnimationFrame(()=>{queued=false;lighting();renderer.render(scene,camera)})
+    requestAnimationFrame(()=>{queued=false;if(dead)return;lighting();renderer.render(scene,camera)})
   }
   const loader=new T.TextureLoader()
   const textures=new Map()
@@ -92,8 +149,8 @@ export function world(host,data,pick,onWalk) {
     textures.set(name,map)
   }
   const models=new Map(Object.entries(data.models).map(([k,gs])=>[k,gs.map(g=>buildPart(g,textures))]))
-  const ground=data.ground&&terrain(data.ground,textures,renderer)
-  const water=data.ground?.river&&makeWater(ground,textures,data.ground.river)
+  let ground=data.ground&&terrain(data.ground,textures,renderer)
+  let water=data.ground?.river&&makeWater(ground,textures,data.ground.river)
   const structures=[]
   const bounds=new T.Box3()
   if(ground){
@@ -113,6 +170,7 @@ export function world(host,data,pick,onWalk) {
   const forward=new T.ConeGeometry(.24,.7,6).translate(0,.65,2)
   const groups=new T.Group()
   scene.add(groups)
+  const barrier=new T.MeshBasicMaterial({color:0xff7558,transparent:true,opacity:.32,depthWrite:false,side:T.DoubleSide})
   const materials=new Map()
   const marker=color=>{
     if(!materials.has(color))materials.set(color,new T.MeshBasicMaterial({color}))
@@ -134,7 +192,9 @@ export function world(host,data,pick,onWalk) {
       return m
     },key)
   }
+  const physics=blockers(scene,data.bodies)
   function rebuild(rows,highlights) {
+    physics.build(rows)
     ring.visible=false
     groups.children.forEach(obj=>obj.dispose())
     groups.clear()
@@ -148,7 +208,7 @@ export function world(host,data,pick,onWalk) {
       const first=items[0],k=layer(first)
       const parts=models.get(first.mesh)
       if(parts?.length) {
-        for(const [g,m] of parts)instances(g,m,items,matrix,k)
+        for(const [g,m] of parts)instances(g,k==='hidden'?barrier:m,items,matrix,k)
       }else{
         const big=['entry','passage'].includes(k)
         markers(items,k,colors[k],big?2:0,big ? .42 : .32)
@@ -169,6 +229,7 @@ export function world(host,data,pick,onWalk) {
     draw()
   }
   function visibility(allowed){
+    physics.visibility(allowed)
     for(const m of groups.children)m.visible=allowed.has(m.userData.key)
     for(const [key,mesh] of Object.entries({grid,nav,ground,water})){
       if(mesh)mesh.visible=allowed.has(key)
@@ -194,7 +255,7 @@ export function world(host,data,pick,onWalk) {
     bounds.union(extents(original))
     for(const a of data.vertices)bounds.expandByPoint(v(a))
   }
-  const view=cameras(canvas,camera,data,bounds,extents,draw,onWalk)
+  const view=cameras(canvas,camera,data,bounds,extents,draw,onWalk,physics.advance)
   const lid=new T.Plane(new T.Vector3(0,0,-1),3)
   const sunlight=v([-180,-100,290]).normalize().multiplyScalar(700)
   const sky=new T.Color(0xb4c9d3),slate=new T.Color(0x25303b)
@@ -226,7 +287,23 @@ export function world(host,data,pick,onWalk) {
     }
     draw()
   }
-  new ResizeObserver(resize).observe(host)
+  const observer=new ResizeObserver(resize)
+  observer.observe(host)
+  function destroy(){
+    dead=true
+    observer.disconnect()
+    view.destroy()
+    physics.destroy()
+    scene.traverse(o=>{o.geometry?.dispose();o.material?.dispose?.();if(o.isInstancedMesh)o.dispose()})
+    textures.forEach(t=>t.dispose())
+    renderer.dispose()
+    renderer.forceContextLoss()
+    canvas.remove()
+  }
+  function restore(saved){
+    resize()
+    if(saved)view.restore(saved)
+  }
   async function frame(){
     const decoded=await Promise.all(loaded)
     if(decoded.includes(false))throw new Error('截图前有贴图解码失败')
@@ -253,6 +330,31 @@ export function world(host,data,pick,onWalk) {
 
   // ---- 表面与实例按镜头深度一起拾取，防止点穿地面 ----
   const surfaces=new Map([[nav,'surface'],[water,'water'],[ground,'ground']])
+  let lastGround=data.ground,lastFaces=data.faces
+  function detach(obj){
+    if(!obj)return
+    scene.remove(obj)
+    obj.traverse(o=>{o.geometry?.dispose();o.material?.dispose()})
+  }
+  function surface(){
+    if(lastGround!==data.ground){
+      detach(ground)
+      detach(water)
+      lastGround=data.ground
+      ground=data.ground&&terrain(data.ground,textures,renderer)
+      water=data.ground?.river&&makeWater(ground,textures,data.ground.river)
+      if(ground)scene.add(ground)
+      if(water)scene.add(water)
+    }
+    if(lastFaces!==data.faces){
+      detach(nav)
+      lastFaces=data.faces
+      nav=navigation(data)
+      scene.add(nav)
+    }
+    surfaces.clear()
+    surfaces.set(nav,'surface').set(water,'water').set(ground,'ground')
+  }
   const ray=new T.Raycaster()
   let down
   canvas.addEventListener('pointerdown',e=>{down=[e.clientX,e.clientY]})
@@ -272,6 +374,6 @@ export function world(host,data,pick,onWalk) {
     if(hit.object===nav)return pick({kind:'surface',face:nav.userData.faceIds[hit.faceIndex],position:hit.point.toArray()})
     pick({kind:surfaces.get(hit.object)||'interior',position:hit.point.toArray()})
   })
-  return {rebuild,select,visibility,probe,frame,fit:view.fit,home:view.home,snapshot:view.snapshot,
+  return {surface,destroy,restore,save:()=>({...view.snapshot(),target:view.target.toArray()}),rebuild,select,visibility,probe,frame,fit:view.fit,home:view.home,snapshot:view.snapshot,
     walk:(o,rows)=>view.walk(o||view.entry(rows))}
 }
