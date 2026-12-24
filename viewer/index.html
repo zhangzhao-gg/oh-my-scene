@@ -1,35 +1,72 @@
 <!--
  [INPUT]: 构建脚本、样式、只读场景数据
- [OUTPUT]: 无服务的本地 HTML 查看器
- [POS]: Scene Agent 空间查看与验收
+ [OUTPUT]: 本地三维验收页，原场景与新方案共用一个视口
+ [POS]: Scene Agent 离线查看器外壳，禁止外部请求
  [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 -->
-<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
 <title>Scene Agent</title>
 <style>/*STYLE*/</style>
-<header><b><span>◈</span> Scene Agent</b><code id="scene"></code><small>只读快照</small></header>
-<main>
-<section id="viewport">
-<div class="bar"><button id="all">全景</button><button id="top">俯视</button><button id="focus">定位</button></div>
-<div id="compare" hidden><button id="before">原场景</button><button id="after">方案预览</button></div>
-<p id="hint">左键旋转　·　右键平移　·　滚轮缩放　·　点击查看</p>
-</section>
-<aside>
-<h2>场景概览</h2>
-<p id="stats"></p>
-<div id="changes" hidden><select id="changed" aria-label="查看变更"></select></div>
-<select id="entries" aria-label="定位入口"></select>
-<h2>当前选择</h2>
-<div id="detail">点击场景中的标记或模型，查看坐标和编号。</div>
-<button id="copy">复制给 Agent</button><textarea id="manual" hidden readonly aria-label="手动复制"></textarea>
-<h2>显示图层</h2><div id="layers"></div>
-<div class="note" id="notice"></div>
-<details><summary>资源提示</summary><pre id="warnings"></pre></details>
-</aside></main>
+<body>
+<main id="viewport"></main>
+<header>
+  <div class="identity">
+    <svg class="brand" viewBox="0 0 24 24" aria-hidden="true"><path d="m2 16 10-5 10 5-10 5zM2 12l10-5 10 5M2 8l10-5 10 5"/></svg>
+    <strong>Scene Agent</strong><b id="scene"></b>
+  </div>
+  <div class="switch" id="compare" hidden>
+    <button id="before">原场景</button><button id="after">新方案</button>
+  </div>
+  <div class="actions">
+    <button id="check" aria-controls="report" aria-expanded="false">
+      <svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 1-4.5-6.9M9 10l3 3 9-9"/></svg>
+      <span>场景信息</span>
+    </button>
+    <button id="copy" title="复制当前场景和选中位置给 Agent">
+      <svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 4V3H5a2 2 0 0 0-2 2v10h1"/></svg>
+      <span>复制给 Agent</span>
+    </button>
+  </div>
+</header>
+<div class="notice" id="status" role="status" hidden></div>
+<aside id="info" class="panel" hidden>
+  <div class="heading"><strong id="selected"></strong><button class="x" aria-label="收起详情">×</button></div>
+  <div id="detail"></div>
+  <button id="focus">靠近查看</button>
+</aside>
+<aside id="report" class="panel" hidden>
+  <div class="heading"><strong id="stats"></strong><button class="x" aria-label="收起场景信息">×</button></div>
+  <div id="review"></div>
+  <div id="summary"></div>
+</aside>
+<aside id="settings" class="panel" hidden>
+  <div class="heading"><strong>显示与定位</strong><button class="x" aria-label="收起图层">×</button></div>
+  <select id="changed" aria-label="定位变更"></select>
+  <select id="entries" aria-label="定位入口点"></select>
+  <div id="layers"></div>
+</aside>
+<aside class="panel" id="manual" hidden>
+  <div class="heading"><strong>选中内容后手动复制</strong><button class="x" aria-label="收起复制">×</button></div>
+  <textarea readonly aria-label="复制给 Agent 的内容"></textarea>
+</aside>
+<footer>
+  <div class="bar">
+    <button id="home"><svg viewBox="0 0 24 24"><path d="M3 9V4h5m8 0h5v5m0 6v5h-5M8 20H3v-5"/><circle cx="12" cy="12" r="3"/></svg><span>初始视角</span></button>
+    <button id="walk" aria-pressed="false" title="从入口或选中位置进入，拖动环顾，滚轮前后移动"><svg viewBox="0 0 24 24"><path d="M2 12q10-16 20 0-10 16-20 0z"/><circle cx="12" cy="12" r="3"/></svg><span>漫游</span></button>
+    <button id="all"><svg viewBox="0 0 24 24"><path d="M4 10V4h6M14 4h6v6M4 14v6h6m4 0h6v-6M4 4l6 6m4 0 6-6M4 20l6-6m4 0 6 6"/></svg>全景</button>
+    <button id="top"><svg viewBox="0 0 24 24"><path d="m3 7 9 5 9-5-9-5zM3 12l9 5 9-5M3 17l9 5 9-5"/></svg>俯视</button>
+    <button id="options" aria-controls="settings" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M3 6h9m4 0h5M3 12h3m4 0h11M3 18h11m4 0h3"/><circle cx="14" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="16" cy="18" r="2"/></svg>图层</button>
+  </div>
+  <span id="hint">拖动旋转　右键平移　滚轮缩放　点击查看</span>
+</footer>
 <script id="payload" type="application/json">/*DATA*/</script>
 <script>/*
 /*LICENSE*/
 */
-/*SCRIPT*/</script></html>
+/*SCRIPT*/</script>
+</body>
+</html>

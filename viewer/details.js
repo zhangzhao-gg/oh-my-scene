@@ -1,0 +1,125 @@
+/*
+ * [INPUT]: world 的取点结果、Rust 场景元信息和检查列表
+ * [OUTPUT]: 按需展示单点、按类汇总的检查和可定位的明细
+ * [POS]: 只读面板，不参与场景数据修改
+ * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
+ */
+export const names={ground:'地面',water:'水面',prop:'道具',flora:'植被',item:'物品',entry:'入口点',passage:'通道',
+  hidden:'隐藏对象',placeholder:'占位标记',unused:'未使用',nav:'寻路面',grid:'网格',diff:'变更标记',surface:'寻路面',interior:'室内模型'}
+const warnings={unknown_ground:'无法还原地面',underwater:'可能浸水',steep:'坡度较大',
+  above_surface:'底部悬空',below_ground:'埋入地面',on_nav:'位于寻路面上',outside:'超出地形',
+  uneven:'地面不平',missing_bounds:'缺少模型尺寸',blocked_entry:'可能阻挡入口',spawn_overlap:'入口重叠',
+  overlap:'模型可能相交',support_overlap:'与支撑物相交',possible_overlap:'包围盒相交'}
+const binding={by_name:'按名称匹配，原编号已过期',missing:'未找到定义',ambiguous:'有多个同名定义'}
+const materials={earth:'泥土',turf:'草地',path:'道路',snow:'积雪',forest:'林地',steppe:'草原',pebbles:'卵石',desert:'沙地',
+  village:'村庄',gray_stone:'灰岩',brown_stone:'褐岩'}
+export const el=id=>document.getElementById(id)
+const decimal=n=>Number(n.toFixed(2)).toFixed(2)
+const meter=n=>Number.isFinite(n)?decimal(n)+' m':'未知'
+const water=surface=>surface.water_source==='override'?'指定水位':'估算水位'
+export function title(o){
+  if(o.kind==='entry')return '入口点 '+o.number
+  if(o.kind==='passage')return '通道 '+o.number
+  return o.name||names[o.kind]||o.kind
+}
+function append(parent,tag,text){
+  const child=document.createElement(tag)
+  child.textContent=text
+  parent.append(child)
+  return child
+}
+function row(parent,label,value){
+  const line=append(parent,'div','')
+  line.className='field'
+  append(line,'span',label)
+  append(line,'b',value)
+}
+function fold(parent,label){
+  const block=append(parent,'details','')
+  append(block,'summary',label)
+  return block
+}
+export function detail(o,t){
+  el('selected').textContent=title(o)
+  const node=el('detail')
+  node.replaceChildren()
+  if(o.id!=null)row(node,'对象',names[o.kind]+' · #'+o.id)
+  if(o.hit||o.kind==='interior')row(node,'模型表面高度',meter((o.hit||o.position)[2]))
+  if(t.material)row(node,'地表',materials[t.material]||t.material)
+  if(t.ground_z!=null)row(node,'地面高度',meter(t.ground_z))
+  if(t.water_depth>0){
+    row(node,water(t),meter(t.water_z))
+    row(node,'水深',meter(t.water_depth))
+  }
+  for(const [id,height] of t.nav_face_z.slice(0,3))row(node,'寻路面 #'+id,meter(height))
+  if(t.nav_face_z.length>3)append(node,'p','共 '+t.nav_face_z.length+' 层，复制时包含全部寻路面。')
+  if(t.slope_deg!=null)row(node,'坡度',t.slope_deg.toFixed(1)+'°')
+  row(node,o.id!=null?'原点 XYZ':'位置 XYZ',o.position.map(decimal).join('  /  '))
+  if(o.hit)row(node,'点击位置',o.hit.map(decimal).join('  /  '))
+  if(binding[o.binding])append(node,'p',binding[o.binding])
+  if(o.mesh){
+    const more=fold(node,'模型信息')
+    row(more,'网格',o.mesh)
+    row(more,'缩放',o.scale.map(decimal).join('  /  '))
+  }
+}
+function findings(review,locate){
+  const node=el('review')
+  node.replaceChildren()
+  if(!review)return
+  const kinds=new Map()
+  for(const f of review.findings){
+    if(!kinds.has(f.code))kinds.set(f.code,[])
+    kinds.get(f.code).push(f)
+  }
+  for(const [code,list] of kinds){
+    const group=fold(node,(warnings[code]||code)+' · '+list.length)
+    for(const f of list){
+      const jump=append(group,'button','#'+f.id+'　'+f.message)
+      jump.onclick=()=>locate(f.id)
+    }
+  }
+  if(review.truncated)append(node,'p','仅列出前 500 条提示。')
+  if(!review.checked)append(node,'p','本次只移除对象。切换到原场景查看原来的位置。')
+  if(review.without_bounds)append(node,'p',review.without_bounds+' 个原有或新增对象缺少模型尺寸，无法检查相交。')
+  append(node,'p','只检查变更对象与静态模型的关系。游戏内的碰撞体、脚本和实际通行情况需另行确认。')
+}
+export function report(data,rows,pending,locate){
+  const review=pending?data.review:null
+  const findingsCount=new Set(review?.findings.filter(f=>f.code!=='on_nav').map(f=>f.id)).size
+  const count=pending?data.removed.length+data.originalIds.filter(i=>i==null).length:0
+  const check=el('check')
+  check.classList.toggle('notice-dot',!!review?.findings.length)
+  const text=findingsCount?findingsCount+' 个对象需留意':pending?count+' 处改动 · 检查':'场景信息'
+  check.querySelector('span').textContent=text
+  check.setAttribute('aria-label',text)
+  el('stats').textContent=pending?'新方案 · 尚未写入':'原场景 · 只读'
+  findings(review,locate)
+  const node=el('summary')
+  const t=data.surface
+  node.replaceChildren()
+  row(node,'场景',data.name)
+  row(node,'对象',rows.length)
+  if(pending){
+    const inserts=data.originalIds.filter(id=>id==null).length
+    const updates=data.added.length-inserts
+    const changes=[['新增',inserts],['调整',updates],['移除',data.removed.length-updates]]
+    for(const [label,count] of changes)if(count)row(node,label,count)
+  }
+  if(t.available){
+    row(node,'地形范围',t.extent.join(' × ')+' m')
+    row(node,water(t),meter(t.water_plane_z))
+    if(t.declared_water_z!=null)row(node,'场景表水位',meter(t.declared_water_z))
+  }else append(node,'p',t.reason)
+  const matches=rows.filter(o=>o.binding==='by_name').length
+  const unresolved=rows.filter(o=>['missing','ambiguous'].includes(o.binding)).length
+  if(matches)row(node,'按名称匹配',matches)
+  if(unresolved)row(node,'未解析定义',unresolved)
+  if(data.missing.length){
+    const missing=fold(node,'资源提示 · '+data.missing.length)
+    for(const note of data.missing)append(missing,'p',note)
+  }
+  if(t.available&&t.wet_vertices)append(node,'p','水域按地形和'+water(t)+'绘制。桥面、地面和寻路面可能高度不同。')
+  append(node,'p',data.mapOnly?'简图模式使用标记代替模型。':'可在图层中打开缺失模型的占位标记。漫游不受游戏碰撞限制。')
+  append(node,'p','此页不能修改文件。点击场景，再复制给 Agent，即可带上位置和高度。')
+}

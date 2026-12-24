@@ -1,0 +1,77 @@
+/*
+ * [INPUT]: 项目、场景和可选的本体目录
+ * [OUTPUT]: 单次命令共享的 World、对象模型、模型采样、落点与复核
+ * [POS]: 查询、预览与布置使用同一份只读坐标和 BRF 索引
+ * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
+ */
+mod bounds;
+mod model;
+mod placement;
+mod review;
+
+use crate::{
+    project::{Project, Snapshot},
+    sco::Object,
+    terrain::Landscape,
+};
+pub use model::Model;
+use openbrf_studio::Catalog;
+pub use placement::Position;
+pub use review::{Review, review};
+use std::path::Path;
+
+pub struct World<'a> {
+    pub project: &'a Project,
+    pub src: &'a Snapshot,
+    pub land: Landscape,
+    pub catalog: Option<Catalog>,
+    pub issue: Option<String>,
+    surfaces: std::cell::RefCell<model::Surfaces>,
+}
+impl<'a> World<'a> {
+    pub fn read(
+        project: &'a Project,
+        src: &'a Snapshot,
+        game: Option<&Path>,
+        level: Option<f32>,
+        load: bool,
+    ) -> Self {
+        let land = Landscape::read(&project.sites[&src.name], src, level);
+        let (catalog, issue) = match load.then(|| Catalog::open(&project.root, game)) {
+            Some(Ok(c)) => (Some(c), None),
+            Some(Err(e)) => (None, Some(format!("无法读取 BRF，部分检查不可用。{e:#}"))),
+            None => (None, None),
+        };
+        Self {
+            project,
+            src,
+            land,
+            catalog,
+            issue,
+            surfaces: Default::default(),
+        }
+    }
+    pub fn model<'b>(&'b self, o: &Object) -> Option<(&'b str, bool)> {
+        if o.kind == "item" {
+            let items = &self.catalog.as_ref()?.roster.items;
+            let item = items.iter().find(|i| i.id.eq_ignore_ascii_case(&o.name))?;
+            return Some((&item.models.first()?.name, false));
+        }
+        let d = self.project.definition(o.kind, &o.name)?;
+        let variant = if o.kind == "flora" {
+            o.number as usize
+        } else {
+            0
+        };
+        Some((d.meshes.get(variant)?, d.hidden))
+    }
+    fn parts(&self, o: &Object) -> &[usize] {
+        let Some((name, _)) = self.model(o) else {
+            return &[];
+        };
+        self.catalog
+            .as_ref()
+            .map(|c| c.roster.mesh_parts(name))
+            .unwrap_or_default()
+    }
+}

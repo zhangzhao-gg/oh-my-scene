@@ -1,6 +1,6 @@
 /*
- * [INPUT]: 独立临时 MOD、合成场景与实际可执行文件
- * [OUTPUT]: 场景读写、输入校验和离线快照端到端断言
+ * [INPUT]: 独立临时 MOD、合成 SCO 与双层 BRF 及实际可执行文件
+ * [OUTPUT]: 场景读写、地形与水位、批量落点、编号、快照请求复用与来源断言
  * [POS]: 隔离测试，不触碰游戏目录
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -162,7 +162,10 @@ fn invalid_requests_never_modify() {
         json!([{"op":"remove","id":1}]),
         json!([{"op":"move","id":0,"at":[0,0,0],"typo":5}]),
         json!([{"op":"remove","id":0},{"op":"move","id":0,"by":[2,0,0]}]),
-        json!([{"op":"duplicate","id":2,"at":[0,0,0]}]),
+        json!([{"op":"duplicate","id":1,"at":[0,0,0]}]),
+        json!([{"op":"reindex","id":0}]),
+        json!([{"op":"place","name":"spr_tree","at":[1,2]}]),
+        json!([{"op":"line","name":"spr_tree","from":[1,1],"to":[1,1],"count":3}]),
         json!([{"op":"place","kind":"prop","name":"missing","at":[0,0,0]}]),
     ] {
         f.invoke(&["edit", "scn_test", "--request", &f.request(ops)], false);
@@ -254,4 +257,388 @@ fn backup_corruption_blocks_undo() {
     fs::write(result["backup"].as_str().unwrap(), b"broken").unwrap();
     f.invoke(&["undo", "scn_test"], false);
     assert_eq!(current, f.bytes());
+}
+
+// ---- 41×41 的平地，中心下挖一米，两个非连续的卵石顶点 ----
+impl Fixture {
+    fn terrain(&self, delta: f32) {
+        self.declare(256);
+        let mut tail = vec![];
+        for n in [2u32, 41, 41, (-7793_i32) as u32, 0, 1, 840, 1] {
+            tail.extend(n.to_le_bytes());
+        }
+        tail.extend(delta.to_le_bytes());
+        for n in [840u32, 8, 7] {
+            tail.extend(n.to_le_bytes());
+        }
+        tail.extend(b"pebbles");
+        for n in [1u32, 840, 1] {
+            tail.extend(n.to_le_bytes());
+        }
+        tail.push(255);
+        tail.extend(2u32.to_le_bytes());
+        tail.extend(1u32.to_le_bytes());
+        tail.push(255);
+        tail.extend(837u32.to_le_bytes());
+        let mut data = self.bytes();
+        data.truncate(data.len() - 16);
+        data.extend((tail.len() as u32).to_le_bytes());
+        data.extend(tail);
+        fs::write(self.scene(), data).unwrap();
+    }
+    fn declare(&self, flags: u32) {
+        let key = "0x000000003000000000014050000000000000000000000000";
+        fs::write(
+            self.0.path().join("scenes.txt"),
+            format!("scn_test test {flags} none none 0 0 80 80 -100 {key}\n"),
+        )
+        .unwrap()
+    }
+    fn reject(&self, ops: Value) {
+        self.invoke(
+            &["edit", "scn_test", "--request", &self.request(ops)],
+            false,
+        );
+    }
+    fn apply(&self, req: &str) {
+        let plan = self.edit(req);
+        self.invoke(
+            &[
+                "edit",
+                "scn_test",
+                "--request",
+                req,
+                "--apply",
+                plan["token"].as_str().unwrap(),
+            ],
+            true,
+        );
+    }
+}
+fn payload(html: &str) -> Value {
+    let part = html
+        .split_once(r#"<script id="payload" type="application/json">"#)
+        .unwrap()
+        .1;
+    serde_json::from_str(part.split_once("</script>").unwrap().0).unwrap()
+}
+fn close(value: &Value, expected: f64) {
+    assert!(
+        (value.as_f64().unwrap() - expected).abs() < 0.0001,
+        "{value} != {expected}"
+    );
+}
+#[test]
+fn landscape_probe_batches_and_disambiguates_levels() {
+    let f = Fixture::new();
+    f.terrain(-1.);
+    let q = f.invoke(
+        &[
+            "probe",
+            "scn_test",
+            "--points",
+            "[[40,40],[41,40],[46,40],[80,80],[81,80]]",
+        ],
+        true,
+    );
+    assert_eq!(q["surface"]["extent"], json!([80., 80.]));
+    assert_eq!(q["surface"]["declared_water_z"], -100.);
+    let a = &q["points"];
+    close(&a[0]["ground_z"], -1.);
+    close(&a[0]["water_depth"], 0.7);
+    assert_eq!(a[0]["material"], "pebbles");
+    close(&a[1]["ground_z"], -0.5);
+    // ---- 低点沿两条长 2 m 的边各上升 1 m，取所在三角面的坡度 ----
+    close(&a[1]["slope_deg"], 0.5_f64.sqrt().atan().to_degrees());
+    assert_eq!(a[2]["material"], "pebbles");
+    assert!(a[2]["water_z"].is_null());
+    assert!(a[3]["ground_z"].is_number());
+    assert!(a[4]["ground_z"].is_null());
+    assert!(a[4]["reason"].is_string());
+    let higher = f.invoke(
+        &["--water-level", "0.5", "probe", "scn_test", "40", "40"],
+        true,
+    );
+    close(&higher["water_depth"], 1.5);
+    assert_eq!(higher["surface"]["water_source"], "override");
+    assert_eq!(q["revision"], higher["revision"]);
+    let low = f.invoke(
+        &["probe", "scn_test", "40", "40", "--water-level", "-2"],
+        true,
+    );
+    assert!(low["water_z"].is_null());
+    close(&low["water_depth"], 0.);
+}
+#[test]
+fn dry_land_water_ground_and_navigation_are_explicit() {
+    let f = Fixture::new();
+    f.terrain(-1.);
+    let before = f.bytes();
+    for at in [
+        json!([40, 40]),
+        json!({"xy":[46,40],"surface":"water"}),
+        json!({"xy":[40,40],"surface":"nav"}),
+        json!({"xy":[1,2],"surface":"nav","face":2}),
+        json!({"xy":[46,40],"face":2}),
+        json!([-1, 0]),
+    ] {
+        f.reject(json!([{"op":"entry","number":1,"at":at}]));
+    }
+    let req = f.request(json!([
+        {"op":"entry","number":1,"at":{"xy":[40,40],"surface":"ground"}},
+        {"op":"entry","number":2,"at":{"xy":[40,40],"surface":"water","offset":0.5}},
+        {"op":"entry","number":3,"at":{"xy":[1,2],"surface":"nav","face":0}},
+        {"op":"move","id":1,"at":[46,40]},
+        {"op":"place","name":"spr_tree","at":{"xy":[46,40],"anchor":"origin"}}
+    ]));
+    let plan = f.edit(&req);
+    assert_eq!(plan["review"]["checked"], 5);
+    let flags = plan["review"]["findings"].as_array().unwrap();
+    assert!(flags.iter().any(|a| a["code"] == "underwater"));
+    assert!(flags.iter().any(|a| a["code"] == "spawn_overlap"));
+    assert_eq!(f.bytes(), before);
+    f.apply(&req);
+    let q = f.query();
+    let o = &q["objects"];
+    for (id, z) in [(1, 0.), (3, -1.), (4, 0.2), (5, 3.), (6, 0.)] {
+        close(&o[id]["position"][2], z);
+    }
+    let after = f.bytes();
+    assert_eq!(&after[after.len() - 240..], &before[before.len() - 240..]);
+}
+#[test]
+fn line_is_atomic_and_preview_is_read_only() {
+    let f = Fixture::new();
+    f.terrain(-1.);
+    let before = f.bytes();
+    for (y, n) in [(40, 3), (46, 1), (46, 1001)] {
+        f.reject(
+            json!([{"op":"line","kind":"flora","name":"pine","from":[36,y],"to":[44,y],"count":n}]),
+        );
+    }
+    let req=f.request(json!([{"op":"line","kind":"flora","name":"pine","from":[36,46],"to":[44,46],"count":3,"yaw":90.}]));
+    let res = f.invoke(
+        &["edit", "scn_test", "--request", &req, "--out", "line.html"],
+        true,
+    );
+    assert_eq!(res["after"], 6);
+    assert_eq!(res["preview"]["pending"], true);
+    assert_eq!(res["surface"], res["preview"]["surface"]);
+    let preview = fs::read_to_string(f.0.path().join("line.html")).unwrap();
+    assert!(preview.contains("原场景") && preview.contains("新方案"));
+    let data = payload(&preview);
+    assert_eq!(data["insertedBy"], json!([[0, 0], [0, 1], [0, 2]]));
+    let reproduced = f.edit(&data["request"].to_string());
+    assert_eq!(reproduced["token"], res["token"]);
+    assert!(!preview.contains(res["token"].as_str().unwrap()));
+    for (n, x) in [36., 40., 44.].into_iter().enumerate() {
+        let item = &res["changes"][n]["after"];
+        for (j, value) in [x, 46., 0.].into_iter().enumerate() {
+            close(&item["position"][j], value);
+        }
+        close(&item["rotation"][1], 1.);
+    }
+    assert_eq!(f.bytes(), before);
+    assert!(!f.0.path().join(".scene-agent").exists());
+    f.invoke(
+        &["view", "scn_test", "--out", "bad.html", "--focus", "3"],
+        false,
+    );
+    assert!(!f.0.path().join("bad.html").exists());
+}
+#[test]
+fn unavailable_land_never_supplies_a_fake_height() {
+    let f = Fixture::new();
+    f.declare(256);
+    let audit = f.invoke(&["check", "--terrain"], true);
+    assert_eq!(audit["surface"]["sources"]["fixed"], 1);
+    assert_eq!(audit["surface"]["issues"][0]["scene"], "scn_test");
+    assert!(
+        f.query()["surface"]["reason"]
+            .as_str()
+            .unwrap()
+            .contains("不符")
+    );
+    f.terrain(-1.);
+    let audit = f.invoke(&["check", "--terrain"], true);
+    assert_eq!(audit["surface"]["with_water"], 1);
+    assert_eq!(audit["surface"]["available"], 1);
+    assert_eq!(audit["surface"]["issues"], json!([]));
+    for flags in [257, 768, 0] {
+        f.declare(flags);
+        let q = f.invoke(&["probe", "scn_test", "1", "2"], true);
+        assert!(q["ground_z"].is_null() && q["water_depth"].is_null());
+        close(&q["nav_face_z"][0][1], 3.);
+        f.reject(json!([{"op":"entry","number":0,"at":[1,2]}]));
+    }
+    let bad = Fixture::new();
+    bad.terrain(f32::NAN);
+    bad.invoke(&["inspect", "scn_test"], false);
+}
+#[test]
+fn old_index_is_preserved_except_on_explicit_reindex_or_new_copy() {
+    let f = Fixture::new();
+    let a = f.invoke(&["inspect", "scn_test", "--conflicts"], true);
+    assert_eq!(a["matches"], 1);
+    assert_eq!(a["objects"][0]["binding"], "by_name");
+    let req = f.request(json!([{"op":"duplicate","id":2,"at":[0,0,0]}]));
+    f.apply(&req);
+    let q = f.query();
+    assert_eq!(q["objects"][2]["index"], 0);
+    assert_eq!(q["objects"][3]["index"], 1);
+    let req = f.request(json!([{"op":"reindex","id":2}]));
+    let old = f.bytes();
+    f.apply(&req);
+    let current = f.bytes();
+    assert_eq!(current.len(), old.len());
+    assert_eq!(
+        current.iter().zip(old).filter(|(a, b)| **a != *b).count(),
+        1
+    );
+    assert_eq!(f.query()["conflicts"], 0);
+}
+#[test]
+fn translated_titles_do_not_change_scene_identity() {
+    let f = Fixture::new();
+    let before = f.query();
+    let lang = f.0.path().join("languages/cns");
+    fs::create_dir_all(&lang).unwrap();
+    fs::write(lang.join("parties.csv"), "p_test|江 户\n").unwrap();
+    let matches = f.invoke(&["list", "江户"], true);
+    assert_eq!(matches[0]["scene"], "scn_test");
+    assert_eq!(matches[0]["title"], "江户");
+    assert_eq!(before["revision"], f.query()["revision"]);
+}
+
+// ---- 两层水平三角面。模型本身与场景实例分别测试，避免错误共享局部坐标 ----
+#[derive(Default)]
+struct TestBrf(Vec<u8>);
+impl TestBrf {
+    fn words(&mut self, words: &[u32]) {
+        self.0.extend(words.iter().flat_map(|n| n.to_le_bytes()));
+    }
+    fn name(&mut self, s: &str) {
+        self.words(&[s.len() as u32]);
+        self.0.extend(s.as_bytes());
+    }
+    fn room(&mut self) {
+        self.name("rfver");
+        self.words(&[1]);
+        self.name("mesh");
+        self.words(&[1]);
+        self.name("tree");
+        self.words(&[0]);
+        self.name("stone");
+        self.words(&[6]);
+        for z in [0.5_f32, 3.5] {
+            for p in [[0., 0., z], [6., 0., z], [0., 6., z]] {
+                self.words(&p.map(f32::to_bits));
+            }
+        }
+        self.words(&[0, 0, 6]);
+        for i in 0..6 {
+            self.words(&[i, 0xffff_ffff, 0, 0, 1f32.to_bits(), 0, 0]);
+        }
+        self.words(&[2, 0, 1, 2, 3, 4, 5]);
+        self.name("end");
+    }
+}
+fn room() -> Fixture {
+    let f = Fixture::new();
+    let dir = f.0.path();
+    for path in ["Resource", "Textures", "CommonRes"] {
+        fs::create_dir(dir.join(path)).unwrap();
+    }
+    fs::write(dir.join("module.ini"), "load_mod_resource = room\n").unwrap();
+    fs::write(
+        dir.join("scenes.txt"),
+        "scn_test test 1 tree none 0 0 10 10 -100 0\n",
+    )
+    .unwrap();
+    let mut brf = TestBrf::default();
+    brf.room();
+    fs::write(dir.join("Resource/room.brf"), brf.0).unwrap();
+    f
+}
+#[test]
+fn multi_level_support_and_ambiguous_floors() {
+    let f = room();
+    let p = f.invoke(
+        &["probe", "scn_test", "1", "2", "--model", "interior"],
+        true,
+    );
+    assert!(p["ground_z"].is_null());
+    assert_eq!(p["model_hits"].as_array().unwrap().len(), 2);
+    close(&p["model_hits"][0]["z"], 0.5);
+    close(&p["model_hits"][1]["z"], 3.5);
+    let p = f.invoke(
+        &[
+            "probe",
+            "scn_test",
+            "--model",
+            "2",
+            "--points",
+            "[[2,3],[10,10]]",
+        ],
+        true,
+    );
+    assert_eq!(p["model"], 2);
+    close(&p["points"][0]["model_hits"][1]["z"], 6.5);
+    assert_eq!(p["points"][1]["model_hits"], json!([]));
+    let at = json!({"xy":[2,3],"surface":"model","model":2,"near_z":6.49});
+    let ops = json!([{"op":"place","name":"spr_tree","scale":[1,1,2],"at":at}]);
+    let plan = f.edit(&f.request(ops.clone()));
+    close(&plan["changes"][0]["after"]["position"][2], 5.5);
+    assert_eq!(plan["changes"][0]["support"], 2);
+    for bad in [
+        json!({"xy":[2,3],"surface":"model","model":2}),
+        json!({"xy":[2,3],"surface":"model","model":2,"near_z":5}),
+        json!({"xy":[2,3],"surface":"model","model":5,"near_z":5}),
+        json!({"xy":[10,10],"surface":"model","model":2}),
+        json!({"xy":[1,2],"surface":"model"}),
+        json!({"xy":[1,2],"surface":"nav","model":2}),
+        json!({"xy":[1,2],"surface":"nav","near_z":1}),
+    ] {
+        f.reject(json!([{"op":"place","name":"spr_tree","at":bad}]));
+    }
+    f.reject(json!([ops[0],{"op":"remove","id":2}]));
+    f.reject(json!([{"op":"move","id":2,"at":[3,4,5]},ops[0]]));
+    let place = json!({"op":"entry","number":55,"at":{"xy":[1,1],"surface":"model","model":"interior","near_z":0.48}});
+    let req = f.request(json!([place]));
+    let plan = f.edit(&req);
+    assert_eq!(plan["changes"][0]["support"], "interior");
+    close(&plan["changes"][0]["after"]["position"][2], 0.5);
+    assert!(
+        !plan["review"]["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v["code"] == "unknown_ground")
+    );
+}
+#[test]
+fn rotated_scaled_support_and_original_ids() {
+    let f = room();
+    let req = f.request(json!([{"op":"move","id":2,"at":[10,20,30],"scale":[2,2,2],"yaw":90.}]));
+    f.apply(&req);
+    let p = f.invoke(&["probe", "scn_test", "9", "21", "--model", "2"], true);
+    close(&p["model_hits"][0]["z"], 31.);
+    close(&p["model_hits"][1]["z"], 37.);
+    let req = f.request(json!([
+        {"op":"remove","id":0},
+        {"op":"move","id":1,"by":[0,0,2]},
+        {"op":"entry","number":30,"at":{"xy":[9,21],"surface":"model","model":2,"near_z":37.}}
+    ]));
+    let before = f.bytes();
+    let plan = f.invoke(
+        &["edit", "scn_test", "--request", &req, "--out", "test.html"],
+        true,
+    );
+    assert_eq!(plan["changes"][2]["new_id"], 2);
+    let html = fs::read_to_string(f.0.path().join("test.html")).unwrap();
+    let data = payload(&html);
+    assert_eq!(data["originalIds"], json!([1, 2, null]));
+    assert_eq!(data["insertedBy"], json!([[2, 0]]));
+    assert_eq!(f.edit(&data["request"].to_string())["token"], plan["token"]);
+    assert_eq!(before, f.bytes());
 }

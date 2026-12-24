@@ -1,15 +1,16 @@
 /*
- * [INPUT]: SCO 旋转基、顶点和 BRF 贴图
- * [OUTPUT]: 可选择的只读实例、标记、寻路面与相机
+ * [INPUT]: SCO 旋转基、BRF 模型、ground.js 地形与河面、camera.js 相机控制
+ * [OUTPUT]: 只读实例、阴影、室内剖切、按层拾取和地形信息
  * [POS]: 本地 Three.js 视口
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 import * as T from 'three'
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
+import {terrain,makeWater,profile} from './ground.js'
+import {cameras} from './camera.js'
 
 const v = a => new T.Vector3(...a)
-const colors = {prop:0xc6b498,flora:0x85cb8d,entry:0xffb65c,passage:0xff7c96,item:0xbb9df1,hidden:0xe87b74,unused:0xaab2c0}
-export const layer = o => o.hidden ? 'hidden' : o.kind
+const colors = {placeholder:0xc0a0ed,prop:0xc6b498,flora:0x85cb8d,entry:0xffb65c,passage:0xff7c96,item:0xbb9df1,hidden:0xe87b74,unused:0xaab2c0}
+export const layer = o => o.hidden ? 'hidden' : o.placeholder?'placeholder':o.kind
 
 function matrix(o) {
   const r = o.rotation
@@ -30,36 +31,44 @@ function buildPart(g,textures) {
 function navigation(data) {
   const g=new T.BufferGeometry()
   g.setAttribute('position',new T.Float32BufferAttribute(data.vertices.flat(),3))
-  const tris=[]
-  for (const face of data.faces)
-    for(let j=2;j<face.length;j++) tris.push(face[0],face[j-1],face[j])
+  const tris=[],faceIds=[]
+  data.faces.forEach((face,id)=>{
+    for(let j=2;j<face.length;j++){
+      tris.push(face[0],face[j-1],face[j])
+      faceIds.push(id)
+    }
+  })
   g.setIndex(tris)
-  const floor=new T.Mesh(g,new T.MeshBasicMaterial({color:0x386568,side:T.DoubleSide,transparent:true,opacity:.68}))
+  const floor=new T.Mesh(g,new T.MeshBasicMaterial({color:0x386568,side:T.DoubleSide,transparent:true,opacity:.50,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2}))
   floor.add(new T.LineSegments(new T.WireframeGeometry(g),new T.LineBasicMaterial({color:0x71c8c7,transparent:true,opacity:.32})))
+  floor.userData.faceIds=faceIds
   return floor
 }
 
-export function world(host,data,pick) {
+export function world(host,data,pick,onWalk) {
   const renderer=new T.WebGLRenderer({antialias:true})
   renderer.setPixelRatio(Math.min(window.devicePixelRatio,2))
+  renderer.shadowMap.enabled=!data.mapOnly
+  renderer.shadowMap.type=T.PCFSoftShadowMap
   const canvas=renderer.domElement
+  canvas.setAttribute('aria-label','场景预览，拖动旋转，滚轮缩放，点选模型或地面查看详情')
   host.append(canvas)
   const camera=new T.PerspectiveCamera(46,1,.06,25000)
   camera.up.set(0,0,1)
-  const controls=new OrbitControls(camera,canvas)
-  controls.screenSpacePanning=false
-  controls.maxPolarAngle=Math.PI*.98
   const scene=new T.Scene()
-  scene.background=new T.Color(0x202933)
+  scene.background=new T.Color(data.ground?0xb4c9d3:0x222c38)
   const sun=new T.DirectionalLight(0xffedcf,2.25)
-  sun.position.set(-200,-140,320)
-  scene.add(sun,new T.HemisphereLight(0xfff6e7,0xa9bfd4,1.75))
+  sun.castShadow=true
+  sun.shadow.mapSize.set(2048,2048)
+  sun.shadow.bias=-.000045
+  sun.shadow.normalBias=.035
+  scene.add(sun,sun.target,new T.HemisphereLight(0xfff6e7,0xa9bfd4,1.95))
   const grid=new T.GridHelper(2000,200,0x506171,0x323f4b)
   grid.rotation.x=Math.PI/2
   grid.position.z=-.12
   const nav=navigation(data)
   const ring=new T.Mesh(new T.TorusGeometry(1,.055,8,40),
-    new T.MeshBasicMaterial({color:0xffd381,depthTest:false}))
+    new T.MeshBasicMaterial({color:0xffd381,depthTest:false,depthWrite:false,transparent:true}))
   ring.renderOrder=5
   ring.visible=false
   scene.add(grid,nav,ring)
@@ -68,9 +77,8 @@ export function world(host,data,pick) {
   function draw(){
     if(queued)return
     queued=true
-    requestAnimationFrame(()=>{queued=false;renderer.render(scene,camera)})
+    requestAnimationFrame(()=>{queued=false;lighting();renderer.render(scene,camera)})
   }
-  controls.addEventListener('change',draw)
   const loader=new T.TextureLoader()
   const textures=new Map()
   for(const [name,png] of Object.entries(data.textures)){
@@ -81,6 +89,21 @@ export function world(host,data,pick) {
     textures.set(name,map)
   }
   const models=new Map(Object.entries(data.models).map(([k,gs])=>[k,gs.map(g=>buildPart(g,textures))]))
+  const ground=data.ground&&terrain(data.ground,textures,renderer)
+  const water=data.ground?.river&&makeWater(ground,textures,data.ground.river)
+  const structures=[]
+  const bounds=new T.Box3()
+  if(ground){
+    scene.add(ground)
+    bounds.expandByObject(ground)
+  }
+  if(water)scene.add(water)
+  for(const [g,m] of models.get(data.interior)||[]){
+    const building=new T.Mesh(g,m)
+    structures.push(building)
+    bounds.expandByObject(building)
+    scene.add(building)
+  }
   const basic=new T.SphereGeometry(1,10,8)
   const halo=new T.TorusGeometry(1.24,.045,6,40)
   const post=new T.CylinderGeometry(.07,.07,2,8).rotateX(Math.PI/2).translate(0,0,1)
@@ -95,6 +118,7 @@ export function world(host,data,pick) {
   function instances(geo,material,items,transform,key){
     const mesh=new T.InstancedMesh(geo,material,items.length)
     mesh.userData={key,items}
+    mesh.castShadow=mesh.receiveShadow=material.isMeshStandardMaterial===true
     items.forEach((o,i)=>mesh.setMatrixAt(i,transform(o)))
     groups.add(mesh)
   }
@@ -127,49 +151,66 @@ export function world(host,data,pick) {
         markers(items,k,colors[k],big?2:0,big ? .42 : .32)
       }
     }
-    const entries=rows.filter(o=>o.kind==='entry')
+    const entries=rows.filter(o=>layer(o)==='entry')
     if(entries.length){
       instances(forward,marker(0xffcf86),entries,matrix,'entry')
     }
     if(highlights.length){
       const dots=highlights.map(i=>rows[i])
       const mat=marker(0x51ffd1)
-      mat.depthTest=false
+      mat.depthTest=mat.depthWrite=false
+      mat.transparent=true
       instances(halo,mat,dots,o=>new T.Matrix4().makeTranslation(...o.position),'diff')
       groups.children.at(-1).renderOrder=4
     }
     draw()
   }
-  for(const [g,m] of models.get(data.interior)||[])scene.add(new T.Mesh(g,m))
   function visibility(allowed){
-    groups.children.forEach(m=>{m.visible=allowed.has(m.userData.key)})
-    nav.visible=allowed.has('nav')
-    grid.visible=allowed.has('grid')
+    for(const m of groups.children)m.visible=allowed.has(m.userData.key)
+    for(const [key,mesh] of Object.entries({grid,nav,ground,water})){
+      if(mesh)mesh.visible=allowed.has(key)
+    }
     draw()
   }
-  const bounds=new T.Box3()
-  for(const o of data.original)bounds.expandByPoint(v(o.position))
-  for(const a of data.vertices)bounds.expandByPoint(v(a))
-  if(bounds.isEmpty()&&data.proposed)for(const o of data.proposed)bounds.expandByPoint(v(o.position))
-  const center=bounds.getCenter(new T.Vector3())
-  const size=Math.max(bounds.getSize(new T.Vector3()).length(),20)
-  function frame(rows){
-    if(!rows.length)return fit()
-    const box=new T.Box3().setFromPoints(rows.map(o=>v(o.position)))
-    const dist=Math.max(22,box.getSize(new T.Vector3()).length()*1.44)
-    position(box.getCenter(new T.Vector3()),dist/Math.min(camera.aspect,1))
+
+  // ---- 使用变换后的整个模型取景，切换方案时保留相机 ----
+  function extents(objects){
+    const box=new T.Box3()
+    for(const o of objects){
+      const parts=models.get(o.mesh)
+      if(!parts?.length)box.expandByPoint(v(o.position))
+      for(const [g] of parts||[]){
+        if(!g.boundingBox)g.computeBoundingBox()
+        box.union(g.boundingBox.clone().applyMatrix4(matrix(o)))
+      }
+    }
+    return box
   }
-  function position(target,distance,top=false){
-    controls.target.copy(target)
-    camera.position.set(0,top?-.0001:-.76,top?1:.88).normalize().multiplyScalar(distance).add(target)
-    controls.update()
-    draw()
+  const original=data.original.filter(o=>!o.hidden)
+  if(bounds.isEmpty()){
+    bounds.union(extents(original))
+    for(const a of data.vertices)bounds.expandByPoint(v(a))
+  }
+  const view=cameras(canvas,camera,data,bounds,extents,draw,onWalk)
+  const lid=new T.Plane(new T.Vector3(0,0,-1),3)
+  const sunlight=v([-180,-100,290]).normalize().multiplyScalar(700)
+  const sky=new T.Color(0xb4c9d3),slate=new T.Color(0x25303b)
+  // ---- 阴影范围随镜头变化，室内的外部视角剖去屋顶以便查看布置 ----
+  function lighting(){
+    const dist=view.walking?0:camera.position.distanceTo(view.target)
+    if(ground)scene.background.copy(sky).lerp(slate,T.MathUtils.smoothstep(dist,130,320))
+    const cut=data.indoors&&!data.mapOnly&&!view.walking
+    const entrance=view.entry(data.original)
+    const z=entrance?.position[2]??0
+    lid.constant=Math.max(z+2.65,view.target.z+1.1)
+    renderer.clippingPlanes=cut?[lid]:[]
+    const range=T.MathUtils.clamp(dist*1.6,40,460)
+    Object.assign(sun.shadow.camera,{left:-range,right:range,top:range,bottom:-range,far:1450})
+    sun.shadow.camera.updateProjectionMatrix()
+    sun.target.position.copy(view.walking?camera.position:view.target)
+    sun.position.copy(sun.target.position).add(sunlight)
   }
   let started=false
-  function fit(top=false){
-    position(center,size*.99/Math.min(1,camera.aspect),top)
-    started=true
-  }
   new ResizeObserver(()=>{
     const w=host.clientWidth,h=host.clientHeight
     if(!w||!h)return
@@ -178,29 +219,42 @@ export function world(host,data,pick) {
     camera.updateProjectionMatrix()
     if(!started){
       started=true
-      if(data.proposed)frame(data.added.length?data.added.map(i=>data.proposed[i]):data.removed.map(i=>data.original[i]))
-      else fit()
+      view.home()
     }
     draw()
   }).observe(host)
   function select(o,focus){
     ring.visible=!!o
     if(!o)return draw()
-    ring.position.copy(v(o.position))
-    if(focus){started=true;position(ring.position,30)}
+    ring.position.copy(v(o.hit||o.position))
+    if(focus)view.frame([o])
     draw()
   }
+  function probe(o){
+    return profile(o.hit||o.position,ground,nav,data.surface)
+  }
+
+  // ---- 表面与实例按镜头深度一起拾取，防止点穿地面 ----
+  const surfaces=new Map([[nav,'surface'],[water,'water'],[ground,'ground']])
   const ray=new T.Raycaster()
   let down
   canvas.addEventListener('pointerdown',e=>{down=[e.clientX,e.clientY]})
+  canvas.addEventListener('pointercancel',()=>{down=null})
   canvas.addEventListener('pointerup',e=>{
     if(!down||e.button!==0||Math.hypot(e.clientX-down[0],e.clientY-down[1])>5)return
-    ray.setFromCamera(new T.Vector2(2*e.offsetX/canvas.clientWidth-1,1-2*e.offsetY/canvas.clientHeight),camera)
-    const hit=ray.intersectObjects(groups.children.filter(m=>m.visible),false)[0]
-    if(hit)return pick(hit.object.userData.items[hit.instanceId])
-    if(!nav.visible)return
-    const surface=ray.intersectObject(nav,false)[0]
-    if(surface)pick({kind:'surface',position:surface.point.toArray()})
+    const mouse=new T.Vector2(2*e.offsetX/canvas.clientWidth-1,1-2*e.offsetY/canvas.clientHeight)
+    // ---- 视角刚切换时下一帧可能尚未绘制，拾取必须同步相机和剖切状态 ----
+    camera.updateMatrixWorld()
+    lighting()
+    ray.setFromCamera(mouse,camera)
+    const items=[...groups.children,...surfaces.keys(),...structures].filter(m=>m?.visible)
+    const hit=ray.intersectObjects(items,false).find(h=>!renderer.clippingPlanes.length||h.point.z<=lid.constant)
+    if(!hit)return pick(null)
+    const o=hit.object.userData.items?.[hit.instanceId]
+    if(o)return pick(hit.object.material.isMeshStandardMaterial?{...o,hit:hit.point.toArray()}:o)
+    if(hit.object===nav)return pick({kind:'surface',face:nav.userData.faceIds[hit.faceIndex],position:hit.point.toArray()})
+    pick({kind:surfaces.get(hit.object)||'interior',position:hit.point.toArray()})
   })
-  return {rebuild,fit,select,visibility}
+  return {rebuild,select,visibility,probe,fit:view.fit,home:view.home,snapshot:view.snapshot,
+    walk:(o,rows)=>view.walk(o||view.entry(rows))}
 }

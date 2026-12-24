@@ -1,10 +1,23 @@
 # Scene Agent
 
-独立的战团场景子工具。Agent 在命令行布置场景，作者打开离线 3D 快照查看和验收。查看器只有浏览、定位、对比与复制能力，没有保存或编辑接口。使用本地文件，无常驻服务。
+在游戏外布置《骑马与砍杀：战团》的场景。Agent 通过命令行查询和修改 SCO，作者在本机浏览器看效果。工具独立构建，复用 OpenBRF Studio 的只读 BRF 资源库，无需运行桌面端、游戏或常驻服务。
 
-## 从源码构建
+> 把江户街道两侧各摆四盏石灯，别挡住入口。先让我走一遍看看。
 
-在 OpenBRF Studio 仓库根目录运行，需 Rust、Node.js 和 npm。工具独立锁定依赖，使用主项目的只读 Rust 库和 Three.js，无需启动 Studio 或游戏。
+Agent 查找街道、道具和入口，试排两列石灯，在写入前生成一份可以打开的 3D 方案。确认方案后才写入原场景，保留可撤销的备份。
+
+## 作者怎样验收
+
+- **打开就看**　用支持 WebGL 2 的浏览器打开本地 HTML。新方案默认对准改动，原场景与方案共用镜头。普通室外快照打开看全景，有入口的室内优先从入口看。
+- **走进场景**　点「漫游」从入口或选择的位置进入。拖动环顾，滚轮前进后退，WASD 平移，Q/E 升降。退出会回到之前的观察位置。室内的外部视角会剖去上部，便于俯视室内。
+- **说清位置**　点道具、地面、水面、桥或室内地板，再点「复制给 Agent」。连同你想改的内容一起发给它。复制内容包含场景 ID、版本、镜头、当前选择和可用的落点。新方案还会附上布置请求和操作序号，换一个 Agent 也能接着改。不会复制写入令牌。
+- **按需检查**　展开右上角的检查可以定位对象。图层里可显示入口、通道、寻路面、变更、隐藏对象和缺失模型的占位标记。
+
+页面只读，原文件更新后请让 Agent 生成新快照。快照内嵌简化的模型与贴图，请只在本机使用。
+
+## 构建与安装
+
+在仓库根目录执行，需 Rust、Node.js 和 npm。
 
 ```sh
 npm ci
@@ -12,25 +25,52 @@ cd scene-agent
 cargo build --release --locked
 cargo test --locked
 cargo clippy --locked --all-targets -- -D warnings
+node --test tests/viewer.test.js
 ```
 
-将 `target/release/scene-agent` 放入 PATH，Windows 使用 `scene-agent.exe`。可将 [SKILL.md](SKILL.md) 放进 Agent 的 scene-agent 技能目录，或运行 `scene-agent skill` 复制说明。发行二进制内置查看器和技能正文。
+将 `target/release/scene-agent` 放入 PATH，Windows 使用 `scene-agent.exe`。把 [SKILL.md](SKILL.md) 放进 Agent 的 scene-agent 技能目录，或运行 `scene-agent skill` 获取内嵌说明。查看器与使用说明随二进制一起构建。
 
-## 使用
+## 在 MOD 根目录试用
 
 ```sh
-scene-agent --module "$MOD" list town_1
-scene-agent --module "$MOD" inspect scn_town_1_center --kind entry
-scene-agent --module "$MOD" view scn_town_1_center --out edo.html --open
+scene-agent list 江户
+scene-agent inspect scn_town_1_center --kind entry --number 0
+scene-agent probe scn_town_1_center --points '[[139,315],[139,286]]'
+scene-agent view scn_town_1_center --out street.html --open
 ```
 
-模型预览要求本地 WebGL 2 浏览器。拖动旋转，右键平移，滚轮缩放。点选模型、入口或青色寻路面，复制上下文给 Agent。页面是静态快照，修改后生成新文件。快照包含简化的模型与贴图，请勿直接对外分发。
+可用 `--module "MOD 目录"` 指定其他项目，必要时加 `--game "战团本体目录"`。示例场景和名称取自《维新之岚》，其他 MOD 以查询结果为准。命令输出 JSON，业务错误写入标准错误并返回非零退出码。所有 HTML 输出都要求新路径。
 
-[完整操作契约](SKILL.md) 覆盖按半径查询、取点、摆放、移动、复制、删除、预览、确认和撤销。工具输出 JSON，报错写 stderr 并返回非零退出码。check 会在 errors 中汇总无法读取的场景。
+| 任务 | 命令 |
+| --- | --- |
+| 读取全部 SCO 或额外检查固定地形 | `check` 或 `check --terrain` |
+| 找道具或植被 | `catalog lantern` |
+| 查询指定半径内的对象 | `inspect SCENE --near 139 315 10` |
+| 查询桥模型的各层高度 | `probe SCENE 139.357 285.644 --model 31` |
+| 查询室内地板及顶面 | `probe SCENE 0 10 --model interior` |
+| 对准指定记录或使用简图 | `view SCENE --focus 31 --out bridge.html` 或 `view SCENE --map-only --out map.html` |
+| 一次生成计划与验收页 | `edit SCENE --request @plan.json --out review.html --open` |
+| 预览恢复 | `undo SCENE` |
 
-## 数据边界
+[Agent 调用说明](SKILL.md) 包含查询参数、布置示例、写入和撤销流程。检查报告用于判断悬空、浸水、坡度、通路、入口净空和静态模型穿插。明确的 XYZ 会保留原点，默认 XY 会拒绝水下落点。批量布置中任何一个落点解析失败都会取消整批。
 
-- 按文件实际结构读取 SCO v2–4，以及 Native 中无文件头、只含入口点的旧表（标记为 version 0）。仅写入已解析完整寻路段的 v4 文件。读取 scenes.txt、scene_props.txt、flora_kinds.txt 和本地 BRF，保留未编辑对象、未知字段、寻路与地表原始字节。格式参考 [Swyter 的 SCO 模板](https://github.com/Swyter/mab-tools/blob/master/mab_sco_file.bt)。
-- edit 默认只返回计划。确认令牌绑定场景路径、原始快照、定义表和目标内容。写入在 MOD 下的 .scene-agent 目录加锁并保存校验备份，然后在 SceneObj 内原子替换。undo 按当前内容匹配备份，不能代替版本控制。不要与游戏内编辑器同时写入。
-- 只编辑既有文件中的入口、场景道具和植被。入口号按当前工具限制为 0–255。物品与通道只读。暂不修改地形、脚本、寻路和场景定义，也不创建全新 SCO。
-- 预览使用静态模型、基础贴图和寻路网格。编号冲突时按名称查找模型。标记、隐藏屏障、植被变体、动态光效、碰撞与特殊材质可能和游戏有差异。没有复现游戏的地形生成，寻路面只用作空间参考。最终需进游戏检查效果。
+## 高度和水面从哪里来
+
+地形码提供基础起伏和河床，SCO 保存局部高度增量、地表笔刷和寻路面。工具在 Rust 中生成固定地形并叠加手工改动，给查看器和命令行输出同一份三角网。地表材质、三角面切分、静态植被与光照属于工具的近似预览。室内、随机地形、未声明场景和网格尺寸不符时不给出虚构的地面高度，仍可查询已知模型或寻路面。
+
+| 高度 | 用法 |
+| --- | --- |
+| 地面 | 地表三角面上的高度，含水下河床 |
+| 河面 | 生成河面默认采用本机 macOS 版观察值 −0.30 米，按地面裁出水域。用 `--water-level -0.5` 指定本次实测水位 |
+| 场景表水位 | 单独保留 `scenes.txt` 声明值，例如 −100，不自动替代估算河面 |
+| 寻路面 | 角色通行参考，同一位置可能有多层 |
+| 模型面 | 按记录号或 `interior` 做竖直取样，包含桥下结构、桌面、地板和房顶。多层时指定 `near_z` |
+
+河面高度没有在 Windows、WSE2 或动态脚本环境中逐场景确认。数据参考 [Swyter 的 SCO 二进制模板](https://github.com/Swyter/mab-tools/blob/master/mab_sco_file.bt)、[SceneObj 格式说明](https://mbmodwiki.github.io/SceneObj) 和 [地形码字段](https://github.com/Swyter/mab-tools/blob/master/terrain.html)。地形生成算法和兼容所需的置换、梯度数值参考 [cmpxchg8b 和 Swyter 的 TerrainGen](https://github.com/Swyter/warband-terraingen) 的 41e2218 版本，Rust 实现无外部生成器依赖。开发时对照 138 个不同地形码的 4,094,252 个基础高度，最大绝对差低于 0.000003 米。该对照仅覆盖基础高度，不代表游戏内最终渲染精度。
+
+## 写入边界
+
+- 读取 SCO v2 至 v4 和只含入口记录的旧式无头表。仅在已有完整寻路段的 v4 SCO 内编辑道具、植被和入口点，物品与通道只读。不创建新 SCO，不改地形、寻路、模型、物品表或游戏脚本。
+- 计划使用原场景记录号。只在定义唯一的情况下按名称解析过期编号。复制沿用当前表编号，原件保持不变。单独修复原编号须明确请求 `reindex`。
+- 默认只生成计划。确认令牌绑定目标路径、定义表、原始版本与目标字节。写入前加锁、复读，备份到 MOD 的 `.scene-agent`，在 SceneObj 内原子替换。撤销按当前内容匹配备份。请勿与游戏编辑器同时写入。
+- 碰撞提示依据静态首帧模型、方向包围盒与入口净空估算。游戏物理碰撞体、脚本、实际通行、动态效果和特殊着色仍需进游戏验证。

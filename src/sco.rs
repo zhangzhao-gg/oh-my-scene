@@ -1,10 +1,10 @@
 /*
  * [INPUT]: 战团 SCO 二进制及旧版只含入口的无头记录
- * [OUTPUT]: 对象记录、寻路网格、地表尺寸和原始尾段位置
+ * [OUTPUT]: 对象、寻路网格、地表高差与笔刷、原始尾段位置和三角面采样
  * [POS]: 保留未编辑字节的读取层
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Result, bail, ensure};
 use serde::Serialize;
 use std::io::{Cursor, Read};
 
@@ -28,7 +28,12 @@ pub struct Scene {
     pub tail: usize,
     pub vertices: Vec<Vec3>,
     pub faces: Vec<Vec<usize>>,
-    pub terrain: Option<[u32; 2]>,
+    pub terrain: Option<Edits>,
+}
+pub struct Edits {
+    pub size: [usize; 2],
+    pub elevation: Vec<f32>,
+    pub layers: Vec<(String, Vec<u8>)>,
 }
 struct Reader<'a>(Cursor<&'a [u8]>);
 impl<'a> Reader<'a> {
@@ -126,37 +131,87 @@ impl<'a> Reader<'a> {
         ensure!(nav.rest() == 0, "寻路段大小不符");
         Ok(())
     }
-    fn terrain(&mut self) -> Result<[u32; 2]> {
+    // ---- 每段先跳过未涂色的格点，再读取连续数据 ----
+    fn runs(
+        &mut self,
+        cells: usize,
+        stride: usize,
+        mut read: impl FnMut(usize, &[u8]) -> Result<()>,
+    ) -> Result<()> {
+        let mut index = 0;
+        while index < cells {
+            let start = index;
+            index += self.count(cells - index)?;
+            if index == cells {
+                break;
+            }
+            let n = self.count(cells - index)?;
+            ensure!(n > 0 || start < index, "空地表记录");
+            read(index, self.take(n * stride)?)?;
+            index += n;
+        }
+        Ok(())
+    }
+    fn layer(&mut self, edits: &mut Edits, cells: usize) -> Result<()> {
+        let id = self.int()? as i32;
+        let len = self.count(4096)?;
+        let name = String::from_utf8_lossy(self.take(len)?).to_ascii_lowercase();
+        if self.int()? == 0 {
+            return Ok(());
+        }
+        match id {
+            -7793 => {
+                ensure!(edits.elevation.is_empty(), "地表高度层重复");
+                edits.elevation.resize(cells, 0.);
+                self.runs(cells, 4, |i, block| {
+                    for (j, raw) in block.chunks_exact(4).enumerate() {
+                        let delta = f32::from_le_bytes(raw.try_into()?);
+                        ensure!(delta.is_finite() && delta.abs() <= 100_000., "地形高差无效");
+                        edits.elevation[i + j] = delta;
+                    }
+                    Ok(())
+                })
+            }
+            -12565 => self.runs(cells, 4, |_, _| Ok(())),
+            _ => {
+                ensure!(
+                    (edits.layers.len() + 1) * cells <= 16 * 1024 * 1024,
+                    "地表涂层过大"
+                );
+                let mut values = vec![0; cells];
+                self.runs(cells, 1, |i, block| {
+                    values[i..i + block.len()].copy_from_slice(block);
+                    Ok(())
+                })?;
+                edits.layers.push((name, values));
+                Ok(())
+            }
+        }
+    }
+    fn terrain(&mut self) -> Result<Edits> {
         ensure!(self.int()? == 0xff4ad1a6, "未知地表标记");
         let size = self.int()? as usize;
         ensure!(size == self.rest(), "地表段大小不符");
         let layers = self.count(256)?;
-        let w = self.int()?;
-        let h = self.int()?;
-        let cells = w.checked_mul(h).context("地表尺寸溢出")?;
+        let size = [self.count(1024)?, self.count(1024)?];
+        let mut edits = Edits {
+            size,
+            elevation: Vec::new(),
+            layers: Vec::new(),
+        };
         for _ in 0..layers {
-            let stride = match self.int()? as i32 {
-                -7793 | -12565 => 4,
-                _ => 1,
-            };
-            let len = self.count(4096)?;
-            self.take(len)?;
-            if self.int()? == 0 {
-                continue;
-            }
-            let mut rem = cells as usize;
-            while rem > 0 {
-                rem -= self.count(rem)?;
-                if rem == 0 {
-                    break;
-                }
-                let n = self.count(rem)?;
-                self.take(n.checked_mul(stride).context("地表长度溢出")?)?;
-                rem -= n
-            }
+            self.layer(&mut edits, size[0] * size[1])?;
         }
         ensure!(self.rest() == 0, "地表尾段未识别");
-        Ok([w, h])
+        Ok(edits)
+    }
+}
+impl Object {
+    pub fn from_record(bytes: &[u8]) -> Result<Self> {
+        let mut reader = Reader(Cursor::new(bytes));
+        let o = reader.object(4)?;
+        ensure!(reader.rest() == 0, "对象记录边界错误");
+        Ok(o)
     }
 }
 impl Scene {
@@ -211,7 +266,7 @@ impl Scene {
         out
     }
 }
-fn height(x: f32, y: f32, a: Vec3, b: Vec3, c: Vec3) -> Option<f32> {
+pub fn height(x: f32, y: f32, a: Vec3, b: Vec3, c: Vec3) -> Option<f32> {
     let d = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1]);
     if d.abs() < 1e-7 {
         return None;

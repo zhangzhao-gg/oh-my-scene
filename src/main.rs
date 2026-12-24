@@ -1,18 +1,20 @@
 /*
  * [INPUT]: MOD 路径、CLI 参数、JSON 请求或请求文件
- * [OUTPUT]: JSON 查询、变更计划、写入结果或只读查看器
+ * [OUTPUT]: 场景检查、地表与模型多层查询、变更计划、写入结果或只读查看器
  * [POS]: 独立场景工具入口
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 mod edit;
+mod layout;
 mod preview;
 mod project;
 mod sco;
 mod store;
+mod terrain;
 
 use anyhow::{Context, Result, ensure};
 use clap::{Args, Parser, Subcommand};
-use project::{Project, Snapshot};
+use project::Project;
 use serde_json::{Value, json};
 use std::{fs, path::PathBuf};
 
@@ -23,6 +25,9 @@ struct Cli {
     module: PathBuf,
     #[arg(long, global = true)]
     game: Option<PathBuf>,
+    /// 覆盖生成河面的估算水位 Z，单位米，不修改场景表
+    #[arg(long, global = true, allow_negative_numbers = true, value_parser = water_level)]
+    water_level: Option<f32>,
     #[command(subcommand)]
     cmd: Command,
 }
@@ -36,16 +41,25 @@ enum Command {
     Catalog { query: Option<String> },
     /// 按记录号、种类或 XY 半径查询
     Inspect(Filter),
-    /// 查询指定 XY 的所有寻路面高度，非地形高度
+    /// 查询地面高度、坡度、估算水深及所有寻路面，支持 --points 批量采样
     Probe {
         scene: String,
         #[arg(allow_negative_numbers = true)]
-        x: f32,
+        x: Option<f32>,
         #[arg(allow_negative_numbers = true)]
-        y: f32,
+        y: Option<f32>,
+        #[arg(long,conflicts_with_all=["x","y"])]
+        points: Option<String>,
+        /// 额外采样指定模型的每层三角面，传对象记录号或 interior
+        #[arg(long)]
+        model: Option<layout::Model>,
     },
     /// 解析并检查全部本地 SCO
-    Check,
+    Check {
+        /// 统计地形码适用性，实际重建所有固定室外地形
+        #[arg(long)]
+        terrain: bool,
+    },
     /// 变更计划，--apply TOKEN 才写入
     Edit {
         scene: String,
@@ -53,6 +67,11 @@ enum Command {
         request: String,
         #[arg(long)]
         apply: Option<String>,
+        /// 规划时同时生成只读验收快照
+        #[arg(long, conflicts_with = "apply")]
+        out: Option<PathBuf>,
+        #[arg(long, requires = "out")]
+        open: bool,
     },
     /// 预览撤销，--apply TOKEN 才恢复
     Undo {
@@ -71,6 +90,9 @@ enum Command {
         open: bool,
         #[arg(long)]
         map_only: bool,
+        /// 初始镜头对准当前快照中的记录号
+        #[arg(long)]
+        focus: Option<usize>,
     },
 }
 #[derive(Args)]
@@ -80,6 +102,9 @@ struct Filter {
     kind: Option<String>,
     #[arg(long)]
     query: Option<String>,
+    /// 只列出编号过期、重名或找不到定义的对象
+    #[arg(long)]
+    conflicts: bool,
     #[arg(long)]
     id: Option<usize>,
     #[arg(long)]
@@ -95,7 +120,13 @@ fn matches(q: &Option<String>, text: &str) -> bool {
     q.as_ref()
         .is_none_or(|s| text.to_lowercase().contains(&s.to_lowercase()))
 }
-fn inspect(p: &Project, f: Filter) -> Result<Value> {
+fn water_level(s: &str) -> std::result::Result<f32, String> {
+    s.parse::<f32>()
+        .ok()
+        .filter(|v| v.is_finite() && v.abs() <= 100000.)
+        .ok_or("水位越界".into())
+}
+fn inspect(p: &Project, f: Filter, level: Option<f32>) -> Result<Value> {
     let src = p.load(&f.scene)?;
     let s = &src.scene;
     if let Some(v) = &f.near {
@@ -106,17 +137,21 @@ fn inspect(p: &Project, f: Filter) -> Result<Value> {
     }
     let mut counts = std::collections::BTreeMap::new();
     let mut conflicts = 0;
+    let mut bindings = std::collections::BTreeMap::new();
     let mut rows = vec![];
     let mut total = 0;
     for (id, o) in s.objects.iter().enumerate() {
         *counts.entry(o.kind).or_insert(0usize) += 1;
-        let conflict = p.conflict(o);
+        let status = p.binding(o);
+        *bindings.entry(status).or_insert(0usize) += 1;
+        let conflict = !matches!(status, "exact" | "other");
         conflicts += usize::from(conflict);
         let near = f
             .near
             .as_ref()
             .is_none_or(|v| (o.position[0] - v[0]).hypot(o.position[1] - v[1]) <= v[2]);
         if !near
+            || (f.conflicts && !conflict)
             || !matches(&f.query, &o.name)
             || f.kind.as_ref().is_some_and(|k| k != o.kind)
             || f.id.is_some_and(|i| i != id)
@@ -131,17 +166,23 @@ fn inspect(p: &Project, f: Filter) -> Result<Value> {
         let mut value = json!(o);
         value["id"] = json!(id);
         value["conflict"] = json!(conflict);
+        value["binding"] = json!(status);
         if let Some(def) = p.definition(o.kind, &o.name) {
             value["definition"] = json!(def)
         }
         rows.push(value)
     }
     Ok(
-        json!({"scene":src.name,"revision":src.revision,"version":s.version,"counts":counts,"conflicts":conflicts,
-        "site":p.sites[&src.name],"terrain":s.terrain,"nav_faces":s.faces.len(),"matches":total,"objects":rows}),
+        json!({"scene":src.name,"title":p.title(&src.name),"revision":src.revision,"version":s.version,"counts":counts,"conflicts":conflicts,
+        "site":p.sites[&src.name],"bindings":bindings,"terrain":s.terrain.as_ref().map(|g|g.size),
+        "surface":terrain::Landscape::read(&p.sites[&src.name],&src,level).summary(),
+        "nav_faces":s.faces.len(),"matches":total,"objects":rows}),
     )
 }
-fn check(p: &Project) -> Value {
+fn check(p: &Project, full: bool, level: Option<f32>) -> Value {
+    let mut kinds = std::collections::BTreeMap::new();
+    let (mut ready, mut wet) = (0, 0);
+    let mut issues = vec![];
     let mut objects = 0;
     let mut ok = 0;
     let mut errors = vec![];
@@ -153,26 +194,90 @@ fn check(p: &Project) -> Value {
             Ok(src) => {
                 ok += 1;
                 objects += src.scene.objects.len();
+                if full {
+                    let kind = terrain::Source::of(site);
+                    *kinds.entry(kind).or_insert(0) += 1;
+                    if kind != terrain::Source::Fixed {
+                        continue;
+                    }
+                    let land = terrain::Landscape::read(site, &src, level);
+                    if let Some(t) = land.mesh {
+                        ready += 1;
+                        wet += usize::from(t.z.iter().any(|&v| v < t.plane));
+                    } else {
+                        issues.push(json!({"scene":name,"reason":land.reason}));
+                    }
+                }
             }
             Err(e) => errors.push(json!({"scene":name,"error":format!("{e:#}")})),
         }
     }
-    json!({"parsed":ok,"objects":objects,"errors":errors})
+    let mut out = json!({"parsed":ok,"objects":objects,"errors":errors});
+    if full {
+        out["surface"] =
+            json!({"sources":kinds,"available":ready,"with_water":wet,"issues":issues});
+    }
+    out
 }
-fn plan(p: &Project, s: &Snapshot, input: &str) -> Result<edit::Plan> {
-    let text = if let Some(path) = input.strip_prefix('@') {
-        fs::read_to_string(path)?
-    } else {
-        input.into()
+fn request_text(input: &str) -> Result<String> {
+    if let Some(path) = input.strip_prefix('@') {
+        project::regular(std::path::Path::new(path))?;
+        return Ok(fs::read_to_string(path)?);
+    }
+    Ok(input.into())
+}
+fn probe(
+    world: &layout::World,
+    xy: Option<(f32, f32)>,
+    points: Option<String>,
+    model: Option<layout::Model>,
+) -> Result<Value> {
+    let (land, s) = (&world.land, world.src);
+    let positions: Vec<[f32; 2]> = match (&points, xy) {
+        (Some(text), _) => {
+            serde_json::from_str(&request_text(text)?).context("需要 [[x,y],...]")?
+        }
+        (None, Some((x, y))) => vec![[x, y]],
+        _ => anyhow::bail!("请提供 X Y 或 --points"),
     };
-    edit::plan(p, s, serde_json::from_str(&text).context("请求 JSON 无效")?)
+    ensure!(
+        (1..=4096).contains(&positions.len()) && positions.iter().flatten().all(|v| v.is_finite()),
+        "需要 1 至 4096 个有限坐标"
+    );
+    let mut results = positions.into_iter().map(|xy| -> Result<Value> {
+        let mut point = json!(land.sample(&s.scene, xy));
+        if let Some(model) = model {
+            point["model_hits"] = json!(world.model_hits(model, xy)?);
+        }
+        Ok(point)
+    });
+    let mut out = if points.is_some() {
+        json!({"points":results.collect::<Result<Vec<_>>>()?})
+    } else {
+        results.next().context("缺少 XY")??
+    };
+    if let Some(model) = model {
+        out["model"] = json!(model);
+    }
+    out["surface"] = land.summary();
+    out["scene"] = json!(s.name);
+    out["revision"] = json!(s.revision);
+    Ok(out)
+}
+fn plan(world: &layout::World, input: &str) -> Result<edit::Plan> {
+    let text = request_text(input)?;
+    edit::plan(
+        world,
+        serde_json::from_str(&text).context("请求 JSON 无效")?,
+    )
 }
 fn list(p: &Project, query: &Option<String>) -> Value {
     let mut rows = vec![];
     for (id, site) in &p.sites {
-        if matches(query, id) {
+        let title = p.title(id);
+        if matches(query, id) || matches(query, &title) {
             rows.push(
-                json!({"scene":id,"declared":site.declared,"file":site.path.is_some(),
+                json!({"scene":id,"title":title,"declared":site.declared,"file":site.path.is_some(),
                 "flags":site.flags,"interior":site.interior}),
             );
         }
@@ -191,23 +296,43 @@ fn run(cli: Cli) -> Result<Value> {
     match cli.cmd {
         Command::List { query } => Ok(list(&p, &query)),
         Command::Catalog { query } => Ok(catalog(&p, &query)),
-        Command::Inspect(f) => inspect(&p, f),
-        Command::Probe { scene, x, y } => {
-            ensure!(x.is_finite() && y.is_finite(), "坐标无效");
+        Command::Inspect(f) => inspect(&p, f, cli.water_level),
+        Command::Probe {
+            scene,
+            x,
+            y,
+            points,
+            model,
+        } => {
             let s = p.load(&scene)?;
-            Ok(json!({"nav_face_z":s.scene.heights(x,y),"revision":s.revision}))
+            let world = layout::World::read(
+                &p,
+                &s,
+                cli.game.as_deref(),
+                cli.water_level,
+                model.is_some(),
+            );
+            probe(&world, x.zip(y), points, model)
         }
-        Command::Check => Ok(check(&p)),
+        Command::Check { terrain } => Ok(check(&p, terrain, cli.water_level)),
         Command::Edit {
             scene,
             request,
             apply,
+            out,
+            open,
         } => {
             let s = p.load(&scene)?;
-            let plan = plan(&p, &s, &request)?;
+            let world = layout::World::read(&p, &s, cli.game.as_deref(), cli.water_level, true);
+            let plan = plan(&world, &request)?;
             let mut result = store::transaction(&p, &s, &plan.bytes, false, apply.as_deref())?;
+            if let Some(out) = out {
+                result["preview"] = preview::render(&world, Some(&plan), &out, open, false, None)?;
+            }
             result["changes"] = Value::Array(plan.changes);
             result["warnings"] = json!(plan.warnings);
+            result["review"] = json!(plan.review);
+            result["surface"] = world.land.summary();
             Ok(result)
         }
         Command::Undo { scene, apply } => {
@@ -220,18 +345,18 @@ fn run(cli: Cli) -> Result<Value> {
             out,
             open,
             map_only,
+            focus,
         } => {
             let s = p.load(&scene)?;
-            let pending = request.as_deref().map(|r| plan(&p, &s, r)).transpose()?;
-            preview::render(
+            let world = layout::World::read(
                 &p,
                 &s,
-                pending.as_ref(),
                 cli.game.as_deref(),
-                &out,
-                open,
-                map_only,
-            )
+                cli.water_level,
+                !map_only || request.is_some(),
+            );
+            let pending = request.as_deref().map(|r| plan(&world, r)).transpose()?;
+            preview::render(&world, pending.as_ref(), &out, open, map_only, focus)
         }
         Command::Skill => unreachable!(),
     }

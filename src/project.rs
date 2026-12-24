@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 用户指定 MOD、编译表及 SceneObj
- * [OUTPUT]: 项目清单、模型映射和内容版本
+ * [OUTPUT]: 场景地名、地形码与声明水位、模型匹配状态和内容版本
  * [POS]: 受限文件读取及名称解析
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -28,6 +28,8 @@ pub struct Site {
     pub declared: bool,
     pub interior: String,
     pub flags: u32,
+    pub water_level: Option<f32>,
+    pub terrain_code: Option<String>,
     #[serde(skip)]
     pub path: Option<PathBuf>,
 }
@@ -36,6 +38,7 @@ pub struct Project {
     pub sites: BTreeMap<String, Site>,
     pub defs: Vec<Def>,
     pub digest: String,
+    labels: BTreeMap<String, String>,
 }
 pub struct Snapshot {
     pub name: String,
@@ -152,6 +155,11 @@ fn sites(root: &Path, txt: &str) -> Result<BTreeMap<String, Site>> {
             declared: true,
             flags: f[2].parse()?,
             interior: f[3].into(),
+            water_level: f
+                .get(9)
+                .and_then(|s| s.parse::<f32>().ok())
+                .filter(|z| z.is_finite()),
+            terrain_code: f.get(10).filter(|s| **s != "0").map(|s| s.to_string()),
             path: None,
         };
         ensure!(
@@ -181,7 +189,53 @@ fn sites(root: &Path, txt: &str) -> Result<BTreeMap<String, Site>> {
     }
     Ok(sites)
 }
+// ---- 只读显示名不参与场景版本，改翻译不使放置计划失效 ----
+fn labels(root: &Path) -> BTreeMap<String, String> {
+    let lang = root.join("languages");
+    let dir = lang.join("cns");
+    if ![&lang, &dir]
+        .iter()
+        .all(|p| p.symlink_metadata().is_ok_and(|m| m.is_dir()))
+    {
+        return BTreeMap::new();
+    }
+    table(&dir, "parties.csv")
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|row| {
+            let (id, label) = row.split_once('|')?;
+            let label = label.trim();
+            let label = if label.contains(|c: char| ('\u{3400}'..='\u{9fff}').contains(&c)) {
+                label.replace(' ', "")
+            } else {
+                label.to_owned()
+            };
+            Some((id.strip_prefix("p_")?.to_ascii_lowercase(), label))
+        })
+        .collect()
+}
 impl Project {
+    pub fn title(&self, name: &str) -> String {
+        let id = name.strip_prefix("scn_").unwrap_or(name);
+        if let Some(title) = self.labels.get(id) {
+            return title.clone();
+        }
+        for (suffix, desc) in [
+            ("_center", "街道"),
+            ("_walls", "城墙"),
+            ("_castle", "领主大厅"),
+            ("_tavern", "酒馆"),
+            ("_prison", "监狱"),
+            ("_arena", "竞技场"),
+            ("_exterior", "城外"),
+            ("_interior", "大厅"),
+        ] {
+            if let Some(place) = id.strip_suffix(suffix).and_then(|key| self.labels.get(key)) {
+                return format!("{place} · {desc}");
+            }
+        }
+        id.replace('_', " ")
+    }
     pub fn open(root: &Path) -> Result<Self> {
         let root = root.canonicalize()?;
         regular(&root.join("module.ini")).context("请指定含 module.ini 的 MOD 根目录")?;
@@ -190,6 +244,7 @@ impl Project {
         let flora = table(&root, "flora_kinds.txt")?;
         let digest = hash(&[txt.as_bytes(), props.as_bytes(), flora.as_bytes()]);
         Ok(Self {
+            labels: labels(&root),
             sites: sites(&root, &txt)?,
             defs: definitions(&props, &flora)?,
             root,
@@ -225,10 +280,24 @@ impl Project {
         let row = hits.next()?;
         hits.next().is_none().then_some(row)
     }
+    pub fn binding(&self, o: &Object) -> &'static str {
+        if !matches!(o.kind, "prop" | "flora") {
+            return "other";
+        }
+        match self.definition(o.kind, &o.name) {
+            Some(def) if def.index == o.index => "exact",
+            Some(_) => "by_name",
+            None if self
+                .defs
+                .iter()
+                .any(|d| d.kind == o.kind && d.name.eq_ignore_ascii_case(&o.name)) =>
+            {
+                "ambiguous"
+            }
+            None => "missing",
+        }
+    }
     pub fn conflict(&self, o: &Object) -> bool {
-        matches!(o.kind, "prop" | "flora")
-            && self
-                .definition(o.kind, &o.name)
-                .is_none_or(|r| r.index != o.index)
+        !matches!(self.binding(o), "exact" | "other")
     }
 }
