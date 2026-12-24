@@ -12,7 +12,7 @@
 - [tests/](tests/AGENTS.md) 临时 MOD、会话与查看器回归测试。
 - `Cargo.toml`、`Cargo.lock` 定义二进制、构建入口、桌面特性和 Rust 依赖。
 - `package.json`、`package-lock.json` 固定前端工具、Three.js 和本地打包命令。
-- `tauri.conf.json` 定义应用标识、窗口、离线策略和各平台打包参数。
+- `tauri.conf.json` 定义应用标识、窗口、离线策略和各平台打包参数，在首次打包前生成桌面资源。
 - `README.md` 说明作者验收、Agent 调用、安装与数据边界。
 - `.gitignore` 排除游戏资产、本地状态、依赖与构建产物。
 

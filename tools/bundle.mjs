@@ -1,5 +1,5 @@
 /*
- * [INPUT]: viewer 源码、本地 Three.js、esbuild 和 Cargo 的构建环境
+ * [INPUT]: viewer 源码、本地 Three.js、esbuild 及 Tauri 预构建参数或 Cargo 环境
  * [OUTPUT]: 离线内嵌脚本与 dist 下的 Tauri 静态资源
  * [POS]: 同一视口生成两个入口，只有桌面使用本机接口
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
@@ -28,5 +28,10 @@ function desktop() {
   save('three-license.txt', read('node_modules/three/LICENSE'))
 }
 
-buildSync({...options, entryPoints:['viewer/main.js'], outfile:join(process.env.OUT_DIR,'viewer.js')})
-if (process.env.CARGO_FEATURE_DESKTOP) desktop()
+// ---- Tauri 在调用 Cargo 前检查 dist。直接从 Cargo 构建时同样生成桌面资源。----
+if (process.argv.includes('--desktop')) {
+  desktop()
+} else {
+  buildSync({...options, entryPoints:['viewer/main.js'], outfile:join(process.env.OUT_DIR,'viewer.js')})
+  if (process.env.CARGO_FEATURE_DESKTOP) desktop()
+}
