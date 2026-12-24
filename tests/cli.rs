@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 独立临时 MOD、合成 SCO 与双层 BRF 及实际可执行文件
- * [OUTPUT]: 场景读写、地形与水位、批量落点、编号、快照请求复用与来源断言
+ * [OUTPUT]: 场景读写、地形与水位、批量落点、编号、快照定位、旧备份撤销与来源断言
  * [POS]: 隔离测试，不触碰游戏目录
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -64,7 +64,7 @@ impl Fixture {
         fs::read(self.scene()).unwrap()
     }
     fn invoke(&self, args: &[&str], ok: bool) -> Value {
-        let output = Command::new(env!("CARGO_BIN_EXE_scene-agent"))
+        let output = Command::new(env!("CARGO_BIN_EXE_oh-my-scene"))
             .current_dir(self.0.path())
             .args(args)
             .output()
@@ -113,7 +113,7 @@ fn plan_apply_stale_and_exact_undo() {
     assert_eq!(plan["changes"].as_array().unwrap().len(), 6);
     assert_eq!(plan["applied"], false);
     assert_eq!(plan["after"], 6);
-    assert!(!f.0.path().join(".scene-agent").exists());
+    assert!(!f.0.path().join(".oh-my-scene").exists());
     f.invoke(
         &["edit", "scn_test", "--request", &req, "--apply", "invalid"],
         false,
@@ -237,6 +237,25 @@ fn headerless_entry_list_is_read_only() {
     assert_eq!(f.bytes(), raw);
 }
 
+#[test]
+fn undo_after_tool_rename() {
+    let f = Fixture::new();
+    let before = f.bytes();
+    f.apply(&f.request(json!([{"op":"move","id":0,"by":[1,0,0]}])));
+    let dir = f.0.path();
+    fs::rename(dir.join(".oh-my-scene"), dir.join(".scene-agent")).unwrap();
+    let undo = f.invoke(&["undo", "scn_test"], true);
+    f.invoke(
+        &[
+            "undo",
+            "scn_test",
+            "--apply",
+            undo["token"].as_str().unwrap(),
+        ],
+        true,
+    );
+    assert_eq!(f.bytes(), before);
+}
 #[test]
 fn backup_corruption_blocks_undo() {
     let f = Fixture::new();
@@ -439,7 +458,7 @@ fn line_is_atomic_and_preview_is_read_only() {
         close(&item["rotation"][1], 1.);
     }
     assert_eq!(f.bytes(), before);
-    assert!(!f.0.path().join(".scene-agent").exists());
+    assert!(!f.0.path().join(".oh-my-scene").exists());
     f.invoke(
         &["view", "scn_test", "--out", "bad.html", "--focus", "3"],
         false,

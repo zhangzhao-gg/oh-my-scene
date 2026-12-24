@@ -1,6 +1,6 @@
-# Scene Agent
+# oh-my-scene
 
-在游戏外布置《骑马与砍杀：战团》的场景。Agent 通过命令行查询和修改 SCO，作者在本机浏览器看效果。工具独立构建，复用 OpenBRF Studio 的只读 BRF 资源库，无需运行桌面端、游戏或常驻服务。
+在游戏外布置《骑马与砍杀：战团》的场景。Agent 通过命令行查询和修改 SCO，作者在独立桌面应用里看效果。沿用 OpenBRF Studio 的 Tauri 2 封装和只读 BRF 资源库，不需要打开浏览器、启动游戏或运行常驻服务。
 
 > 把江户街道两侧各摆四盏石灯，别挡住入口。先让我走一遍看看。
 
@@ -8,12 +8,13 @@ Agent 查找街道、道具和入口，试排两列石灯，在写入前生成�
 
 ## 作者怎样验收
 
-- **打开就看**　用支持 WebGL 2 的浏览器打开本地 HTML。新方案默认对准改动，原场景与方案共用镜头。普通室外快照打开看全景，有入口的室内优先从入口看。
+- **打开就看**　双击 oh-my-scene，打开 MOD 目录，搜索地名或场景 ID。也可以让 Agent 直接打开指定场景。新方案默认对准改动，原场景与方案共用镜头。普通室外快照打开看全景，有入口的室内优先从入口看。
 - **走进场景**　点「漫游」从入口或选择的位置进入。拖动环顾，滚轮前进后退，WASD 平移，Q/E 升降。退出会回到之前的观察位置。室内的外部视角会剖去上部，便于俯视室内。
+- **截图反馈**　点中目标，再点「截图」。原始 PNG 内有精确选点和镜头，底部也印有场景、版本和定位信息。只发截图不会附带完整方案和写入令牌。没有选点时只记录视角。
 - **说清位置**　点道具、地面、水面、桥或室内地板，再点「复制给 Agent」。连同你想改的内容一起发给它。复制内容包含场景 ID、版本、镜头、当前选择和可用的落点。新方案还会附上布置请求和操作序号，换一个 Agent 也能接着改。不会复制写入令牌。
 - **按需检查**　展开右上角的检查可以定位对象。图层里可显示入口、通道、寻路面、变更、隐藏对象和缺失模型的占位标记。
 
-页面只读，原文件更新后请让 Agent 生成新快照。快照内嵌简化的模型与贴图，请只在本机使用。
+窗口只读。原文件更新后重新打开场景，方案更新后请 Agent 重新打开新方案。
 
 ## 构建与安装
 
@@ -21,25 +22,29 @@ Agent 查找街道、道具和入口，试排两列石灯，在写入前生成�
 
 ```sh
 npm ci
-cd scene-agent
-cargo build --release --locked
+cd oh-my-scene
+cargo build --release --features custom-protocol --locked
 cargo test --locked
 cargo clippy --locked --all-targets -- -D warnings
 node --test tests/viewer.test.js
 ```
 
-将 `target/release/scene-agent` 放入 PATH，Windows 使用 `scene-agent.exe`。把 [SKILL.md](SKILL.md) 放进 Agent 的 scene-agent 技能目录，或运行 `scene-agent skill` 获取内嵌说明。查看器与使用说明随二进制一起构建。
+在 `oh-my-scene/` 运行 `../node_modules/.bin/tauri build --ci -- --locked` 打包。macOS 仅构建应用可在 `--ci` 后添加 `--bundles app`。桌面窗口和 PNG 导出需要 WebGL 2。纯命令行可用 `cargo build --release --no-default-features --locked`，保留查询、计划、写入、撤销、读取定位图及显式 HTML 导出。
+
+将 `target/release/oh-my-scene` 放入 PATH，Windows 使用 `oh-my-scene.exe`。把 [SKILL.md](SKILL.md) 放进 Agent 的 oh-my-scene 技能目录，或运行 `oh-my-scene skill` 获取内嵌说明。查看器与使用说明随二进制一起构建。
 
 ## 在 MOD 根目录试用
 
 ```sh
-scene-agent list 江户
-scene-agent inspect scn_town_1_center --kind entry --number 0
-scene-agent probe scn_town_1_center --points '[[139,315],[139,286]]'
-scene-agent view scn_town_1_center --out street.html --open
+oh-my-scene list 江户
+oh-my-scene inspect scn_town_1_center --kind entry --number 0
+oh-my-scene probe scn_town_1_center --points '[[139,315],[139,286]]'
+oh-my-scene view scn_town_1_center --focus 31
+oh-my-scene view scn_town_1_center --focus 31 --out bridge.png
+oh-my-scene locate bridge.png
 ```
 
-可用 `--module "MOD 目录"` 指定其他项目，必要时加 `--game "战团本体目录"`。示例场景和名称取自《维新之岚》，其他 MOD 以查询结果为准。命令输出 JSON，业务错误写入标准错误并返回非零退出码。所有 HTML 输出都要求新路径。
+可用 `--module "MOD 目录"` 指定其他项目，必要时加 `--game "战团本体目录"`。示例场景和名称取自《维新之岚》，其他 MOD 以查询结果为准。命令输出 JSON，业务错误写入标准错误并返回非零退出码。`view` 默认打开独立窗口。`--out` 单独使用只导出新文件，支持 PNG 或显式指定 `.html` 的离线快照，后者含简化的模型与贴图。加 `--open` 可同时打开桌面窗口。
 
 | 任务 | 命令 |
 | --- | --- |
@@ -48,8 +53,10 @@ scene-agent view scn_town_1_center --out street.html --open
 | 查询指定半径内的对象 | `inspect SCENE --near 139 315 10` |
 | 查询桥模型的各层高度 | `probe SCENE 139.357 285.644 --model 31` |
 | 查询室内地板及顶面 | `probe SCENE 0 10 --model interior` |
-| 对准指定记录或使用简图 | `view SCENE --focus 31 --out bridge.html` 或 `view SCENE --map-only --out map.html` |
-| 一次生成计划与验收页 | `edit SCENE --request @plan.json --out review.html --open` |
+| 对准指定记录或使用简图 | `view SCENE --focus 31` 或 `view SCENE --map-only` |
+| 试摆并打开验收窗口 | `edit SCENE --request @plan.json --open` |
+| 读取原始截图中的选点 | `locate 图片.png`，若图片被重新压缩，可按底部编号和坐标查询 |
+| 直接打开当前 MOD 的场景列表 | `browse` |
 | 预览恢复 | `undo SCENE` |
 
 [Agent 调用说明](SKILL.md) 包含查询参数、布置示例、写入和撤销流程。检查报告用于判断悬空、浸水、坡度、通路、入口净空和静态模型穿插。明确的 XYZ 会保留原点，默认 XY 会拒绝水下落点。批量布置中任何一个落点解析失败都会取消整批。
@@ -72,5 +79,5 @@ scene-agent view scn_town_1_center --out street.html --open
 
 - 读取 SCO v2 至 v4 和只含入口记录的旧式无头表。仅在已有完整寻路段的 v4 SCO 内编辑道具、植被和入口点，物品与通道只读。不创建新 SCO，不改地形、寻路、模型、物品表或游戏脚本。
 - 计划使用原场景记录号。只在定义唯一的情况下按名称解析过期编号。复制沿用当前表编号，原件保持不变。单独修复原编号须明确请求 `reindex`。
-- 默认只生成计划。确认令牌绑定目标路径、定义表、原始版本与目标字节。写入前加锁、复读，备份到 MOD 的 `.scene-agent`，在 SceneObj 内原子替换。撤销按当前内容匹配备份。请勿与游戏编辑器同时写入。
+- 默认只生成计划。确认令牌绑定目标路径、定义表、原始版本与目标字节。写入前加锁、复读，备份到 MOD 的 `.oh-my-scene`（只有旧 `.scene-agent` 目录时沿用它），在 SceneObj 内原子替换。撤销按当前内容匹配备份。请勿与游戏编辑器同时写入。
 - 碰撞提示依据静态首帧模型、方向包围盒与入口净空估算。游戏物理碰撞体、脚本、实际通行、动态效果和特殊着色仍需进游戏验证。

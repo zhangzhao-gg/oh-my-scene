@@ -1,0 +1,26 @@
+<!--
+ [INPUT]: 桌面窗口、用户选定的 MOD 和场景列表
+ [OUTPUT]: 本机打开、搜索、只读载入和截图入口
+ [POS]: 由构建脚本注入桌面窗口
+ [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
+-->
+<section id="launch">
+  <div id="ridge" aria-hidden="true"></div>
+  <div id="welcome">
+    <div class="signature"><svg viewBox="0 0 24 24"><path d="m3 7 9 5 9-5-9-5zM3 12l9 5 9-5M3 17l9 5 9-5"/></svg> OPENBRF STUDIO</div>
+    <h1>oh-my-scene</h1>
+    <p id="intro">走进场景，查看 Agent 的布置方案。</p>
+    <div id="choose"><button id="chooseMod">打开 MOD</button><button id="chooseGame">选择本体目录</button></div>
+    <p id="guide">选择含 module.ini 的模组文件夹</p>
+  </div>
+  <div id="picker" hidden>
+    <div class="heading"><strong id="module"></strong><small id="amount"></small></div>
+    <input type="search" id="search" placeholder="搜索地名或场景 ID" autocomplete="off" aria-label="搜索场景">
+    <div id="matches"></div>
+  </div>
+  <div id="activity" role="status"></div>
+</section>
+<button id="shoot" hidden title="保存带场景编号和选中坐标的 PNG 截图" aria-label="保存定位截图">
+  <svg viewBox="0 0 24 24"><path d="M2 8h5l2-3h6l2 3h5v12H2z"/><circle cx="12" cy="13" r="4"/></svg>截图
+</button>
+<button id="switchScene" hidden>换场景</button>

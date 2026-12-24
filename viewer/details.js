@@ -39,11 +39,15 @@ function fold(parent,label){
   append(block,'summary',label)
   return block
 }
-export function detail(o,t){
+export function detail(o,t,data,source){
   el('selected').textContent=title(o)
   const node=el('detail')
   node.replaceChildren()
+  row(node,'场景',data.name)
   if(o.id!=null)row(node,'对象',names[o.kind]+' · #'+o.id)
+  if(o.id!=null&&o.original_id!==o.id)row(node,'原场景',o.original_id==null?'新增对象':'#'+o.original_id)
+  if(source)row(node,'方案位置','操作 '+(source.op_index+1)+(source.point_index!=null?' · 第 '+(source.point_index+1)+' 个':''))
+  if(o.kind==='surface')row(node,'选中寻路面','#'+o.face)
   if(o.hit||o.kind==='interior')row(node,'模型表面高度',meter((o.hit||o.position)[2]))
   if(t.material)row(node,'地表',materials[t.material]||t.material)
   if(t.ground_z!=null)row(node,'地面高度',meter(t.ground_z))
@@ -55,7 +59,7 @@ export function detail(o,t){
   if(t.nav_face_z.length>3)append(node,'p','共 '+t.nav_face_z.length+' 层，复制时包含全部寻路面。')
   if(t.slope_deg!=null)row(node,'坡度',t.slope_deg.toFixed(1)+'°')
   row(node,o.id!=null?'原点 XYZ':'位置 XYZ',o.position.map(decimal).join('  /  '))
-  if(o.hit)row(node,'点击位置',o.hit.map(decimal).join('  /  '))
+  if(o.hit)row(node,'点击位置',o.hit.map(v=>v.toFixed(3)).join('  /  '))
   if(binding[o.binding])append(node,'p',binding[o.binding])
   if(o.mesh){
     const more=fold(node,'模型信息')

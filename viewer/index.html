@@ -1,7 +1,7 @@
 <!--
  [INPUT]: 构建脚本、样式、只读场景数据
- [OUTPUT]: 本地三维验收页，原场景与新方案共用一个视口
- [POS]: Scene Agent 离线查看器外壳，禁止外部请求
+ [OUTPUT]: 桌面和离线共用三维视口，原场景与新方案共用一个视口
+ [POS]: oh-my-scene 只读视口外壳，禁止外部请求
  [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 -->
 <!doctype html>
@@ -9,14 +9,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
-<title>Scene Agent</title>
+<title>oh-my-scene</title>
 <style>/*STYLE*/</style>
 <body>
 <main id="viewport"></main>
 <header>
   <div class="identity">
     <svg class="brand" viewBox="0 0 24 24" aria-hidden="true"><path d="m2 16 10-5 10 5-10 5zM2 12l10-5 10 5M2 8l10-5 10 5"/></svg>
-    <strong>Scene Agent</strong><b id="scene"></b>
+    <strong>oh-my-scene</strong><b id="scene"></b>
   </div>
   <div class="switch" id="compare" hidden>
     <button id="before">原场景</button><button id="after">新方案</button>

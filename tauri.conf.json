@@ -1,0 +1,13 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "oh-my-scene",
+  "version": "0.1.0",
+  "identifier": "studio.openbrf.oh-my-scene",
+  "build": { "frontendDist": "dist" },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [{"title":"oh-my-scene","width":1340,"height":860,"minWidth":930,"minHeight":620,"center":true,"theme":"Dark","backgroundColor":"#15181b"}],
+    "security": {"csp":"default-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'"}
+  },
+  "bundle": {"active":true, "targets":"all", "icon":["icons/icon.icns","icons/icon.ico","icons/icon.png"]}
+}

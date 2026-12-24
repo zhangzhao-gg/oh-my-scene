@@ -1,6 +1,6 @@
 /*
  * [INPUT]: SCO 旋转基、BRF 模型、ground.js 地形与河面、camera.js 相机控制
- * [OUTPUT]: 只读实例、阴影、室内剖切、按层拾取和地形信息
+ * [OUTPUT]: 只读实例、阴影、室内剖切、按层拾取、定位截图和地形信息
  * [POS]: 本地 Three.js 视口
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -81,8 +81,11 @@ export function world(host,data,pick,onWalk) {
   }
   const loader=new T.TextureLoader()
   const textures=new Map()
+  const loaded=[]
   for(const [name,png] of Object.entries(data.textures)){
-    const map=loader.load('data:image/png;base64,'+png,draw)
+    let ready
+    loaded.push(new Promise(resolve=>{ready=resolve}))
+    const map=loader.load('data:image/png;base64,'+png,()=>{draw();ready(true)},undefined,()=>ready(false))
     map.wrapS=map.wrapT=T.RepeatWrapping
     map.flipY=false
     map.colorSpace=T.SRGBColorSpace
@@ -211,7 +214,7 @@ export function world(host,data,pick,onWalk) {
     sun.position.copy(sun.target.position).add(sunlight)
   }
   let started=false
-  new ResizeObserver(()=>{
+  function resize(){
     const w=host.clientWidth,h=host.clientHeight
     if(!w||!h)return
     renderer.setSize(w,h,false)
@@ -222,7 +225,21 @@ export function world(host,data,pick,onWalk) {
       view.home()
     }
     draw()
-  }).observe(host)
+  }
+  new ResizeObserver(resize).observe(host)
+  async function frame(){
+    const decoded=await Promise.all(loaded)
+    if(decoded.includes(false))throw new Error('截图前有贴图解码失败')
+    resize()
+    lighting()
+    renderer.render(scene,camera)
+    const mark=ring.visible?ring.position.clone().project(camera):null
+    const output=document.createElement('canvas')
+    output.width=canvas.width
+    output.height=canvas.height
+    output.getContext('2d').drawImage(canvas,0,0)
+    return {output,mark}
+  }
   function select(o,focus){
     ring.visible=!!o
     if(!o)return draw()
@@ -255,6 +272,6 @@ export function world(host,data,pick,onWalk) {
     if(hit.object===nav)return pick({kind:'surface',face:nav.userData.faceIds[hit.faceIndex],position:hit.point.toArray()})
     pick({kind:surfaces.get(hit.object)||'interior',position:hit.point.toArray()})
   })
-  return {rebuild,select,visibility,probe,fit:view.fit,home:view.home,snapshot:view.snapshot,
+  return {rebuild,select,visibility,probe,frame,fit:view.fit,home:view.home,snapshot:view.snapshot,
     walk:(o,rows)=>view.walk(o||view.entry(rows))}
 }

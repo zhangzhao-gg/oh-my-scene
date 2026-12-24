@@ -1,4 +1,4 @@
-# scene-agent/src/layout/
+# oh-my-scene/src/layout/
 > L2 | 父级 [场景工具内核](../AGENTS.md)
 
 - `mod.rs` 共享场景快照、地形、模型表面缓存与只读资源索引，统一分件定位。

@@ -1,11 +1,11 @@
 /*
  * [INPUT]: World 资源目录、地表、原场景与可选变更计划
- * [OUTPUT]: 离线三维快照、布置请求与来源、原始编号、地表和室内标志、布局检查和缺失清单
- * [POS]: 查看器数据打包与启动
+ * [OUTPUT]: 统一的桌面和离线三维数据、布置请求与来源、原始编号、地表和室内标志、布局检查和缺失清单
+ * [POS]: 查看器数据打包、启动与定位截图读写
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 use crate::{edit::Plan, layout::World, sco::Scene, store};
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use openbrf_studio::Catalog;
 use serde_json::{Value, json};
@@ -13,7 +13,6 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
     path::Path,
-    process::Command,
 };
 
 fn png(data: Vec<u8>) -> Result<String> {
@@ -112,20 +111,12 @@ fn objects(world: &World, s: &Scene, c: Option<&Catalog>, lib: &mut Library) -> 
           "binding":world.project.binding(o),"conflict":world.project.conflict(o)})
     }).collect()
 }
-pub fn render(
+pub fn snapshot(
     world: &World,
     plan: Option<&Plan>,
-    out: &Path,
-    open: bool,
     map_only: bool,
     focus: Option<usize>,
 ) -> Result<Value> {
-    ensure!(
-        out.extension()
-            .is_some_and(|v| v.eq_ignore_ascii_case("html"))
-            && !out.try_exists()?,
-        "请指定新 .html 文件"
-    );
     let (p, s) = (world.project, world.src);
     let c = if map_only {
         None
@@ -157,6 +148,54 @@ pub fn render(
         "ground":ground,"focus":focus,"vertices":s.scene.vertices,"faces":s.scene.faces,"models":lib.models,"textures":lib.textures,
         "interior":interior,"indoors":p.sites[&s.name].flags&1!=0,
         "missing":lib.missing,"mapOnly":c.is_none(),"surface":surface,"review":plan.map(|p|&p.review)});
+    Ok(data)
+}
+
+// ---- 定位信息写入 PNG 标准 iTXt，保留原图像素与压缩数据 ----
+const TAG: &str = "oh-my-scene";
+const POINT_LIMIT: usize = 128 * 1024;
+
+#[cfg(feature = "desktop")]
+pub fn annotate(bytes: &[u8], point: &Value) -> Result<Vec<u8>> {
+    use png::text_metadata::{EncodableTextChunk, ITXtChunk};
+    let text = serde_json::to_string(point)?;
+    ensure!(
+        text.len() <= POINT_LIMIT && point.get("request").is_none(),
+        "截图定位数据无效"
+    );
+    // PNG 签名 8 字节，固定长度的 IHDR 块 25 字节。
+    ensure!(
+        bytes.len() >= 33 && bytes.starts_with(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR"),
+        "截图无效"
+    );
+    let mut out = Vec::with_capacity(bytes.len() + text.len() + 64);
+    out.extend_from_slice(&bytes[..33]);
+    ITXtChunk::new(TAG, text).encode(&mut out)?;
+    out.extend_from_slice(&bytes[33..]);
+    Ok(out)
+}
+
+pub fn locate(path: &Path) -> Result<Value> {
+    let file = fs::File::open(path)?;
+    ensure!(file.metadata()?.len() <= 96 * 1024 * 1024, "截图过大");
+    let reader = png::Decoder::new(std::io::BufReader::new(file)).read_info()?;
+    let chunk = reader
+        .info()
+        .utf8_text
+        .iter()
+        .find(|c| c.keyword == TAG && !c.compressed)
+        .context("未找到定位信息，请使用原始 PNG 或核对图中的场景编号和坐标")?;
+    let text = chunk.get_text()?;
+    ensure!(text.len() <= POINT_LIMIT, "定位信息过大");
+    let point: Value = serde_json::from_str(&text)?;
+    ensure!(
+        point["scene"].is_string() && point["revision"].is_string() && point["camera"].is_object(),
+        "截图缺少场景信息"
+    );
+    Ok(point)
+}
+
+fn export_html(data: &Value, out: &Path) -> Result<()> {
     let html = include_str!("../viewer/index.html")
         .replace("/*STYLE*/", include_str!("../viewer/style.css"))
         .replace(
@@ -169,28 +208,61 @@ pub fn render(
         )
         .replace(
             "/*DATA*/",
-            &serde_json::to_string(&data)?.replace('<', "\\u003c"),
+            &serde_json::to_string(data)?.replace('<', "\\u003c"),
         );
     let path = std::env::current_dir()?.join(out);
     store::temp(&path, html.as_bytes())?.persist_noclobber(&path)?;
-    let path = fs::canonicalize(path)?;
-    if open {
-        launch(&path)?
-    }
-    Ok(
-        json!({"file":path,"surface":surface,"pending":plan.is_some(),"models":lib.models.len(),"textures":lib.textures.len(),
-        "missing":lib.missing,"objects":proposed.as_ref().unwrap_or(&original).len(),"revision":s.revision}),
-    )
-}
-fn launch(path: &Path) -> Result<()> {
-    #[cfg(target_os = "macos")]
-    let mut command = Command::new("open");
-    #[cfg(target_os = "windows")]
-    let mut command = Command::new("explorer");
-    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-    let mut command = Command::new("xdg-open");
-    command.arg(path).spawn()?;
     Ok(())
+}
+pub fn render(
+    world: &World,
+    plan: Option<&Plan>,
+    out: Option<&Path>,
+    open: bool,
+    map_only: bool,
+    focus: Option<usize>,
+) -> Result<Value> {
+    let png = out.is_some_and(|p| p.extension().is_some_and(|v| v.eq_ignore_ascii_case("png")));
+    if let Some(path) = out {
+        ensure!(
+            !path.try_exists()?
+                && (png
+                    || path
+                        .extension()
+                        .is_some_and(|v| v.eq_ignore_ascii_case("html"))),
+            "请指定新的 .png 或 .html 文件"
+        );
+    }
+    #[cfg(not(feature = "desktop"))]
+    ensure!(
+        !open && !png,
+        "当前为无界面构建，请使用桌面版或 --out 新文件.html"
+    );
+    let data = snapshot(world, plan, map_only, focus)?;
+    if let Some(path) = out {
+        if png {
+            #[cfg(feature = "desktop")]
+            crate::desktop::present(&world.project.root, &data, Some(path))?;
+        } else {
+            export_html(&data, path)?;
+        }
+    }
+    #[cfg(feature = "desktop")]
+    if open {
+        crate::desktop::present(&world.project.root, &data, None)?;
+    }
+    let file = out.map(fs::canonicalize).transpose()?;
+    let rows = if plan.is_some() {
+        "proposed"
+    } else {
+        "original"
+    };
+    Ok(
+        json!({"file":file,"desktop":open,"surface":data["surface"],"pending":plan.is_some(),
+        "models":data["models"].as_object().map_or(0, |m| m.len()),
+        "textures":data["textures"].as_object().map_or(0, |m| m.len()),
+        "missing":data["missing"],"objects":data[rows].as_array().map_or(0,Vec::len),"revision":world.src.revision}),
+    )
 }
 
 // ---- 从 MOD 或本体加载同一套地表定义，不依赖机器上的固定编号 ----
@@ -293,4 +365,30 @@ fn ground(world: &World, c: Option<&Catalog>, lib: &mut Library) -> Option<Value
     Some(
         json!({"w":w,"h":h,"step":step,"layers":layers,"z":t.z,"split":STANDARD.encode(&t.diagonal),"river":river}),
     )
+}
+
+#[cfg(all(test, feature = "desktop"))]
+#[test]
+fn screenshot_round_trip() -> Result<()> {
+    let mut raw = vec![];
+    {
+        let mut encoder = png::Encoder::new(&mut raw, 1, 1);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder.write_header()?.write_image_data(&[1, 2, 3, 255])?;
+    }
+    let file = tempfile::NamedTempFile::new()?;
+    fs::write(file.path(), &raw)?;
+    assert!(locate(file.path()).is_err());
+    let mut point = json!({"scene":"scn_street","title":"江户","revision":"v1","camera":{},"selection":{"hit":[1,2,3.25]}});
+    let png = annotate(&raw, &point)?;
+    fs::write(file.path(), &png)?;
+    assert_eq!(locate(file.path())?, point);
+    let mut reader = png::Decoder::new(std::io::Cursor::new(png)).read_info()?;
+    let mut pixel = [0; 4];
+    reader.next_frame(&mut pixel)?;
+    assert_eq!(pixel, [1, 2, 3, 255]);
+    point["request"] = json!({"ops":[]});
+    assert!(annotate(&raw, &point).is_err());
+    Ok(())
 }

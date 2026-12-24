@@ -1,0 +1,38 @@
+/*
+ * [INPUT]: 桌面启动页、场景选择和载入状态
+ * [OUTPUT]: 深色原生窗口导航和地形等高线背景
+ * [POS]: 桌面专用样式，沿用三维视口色板
+ * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
+ */
+body{user-select:none;-webkit-user-select:none}
+#detail,#summary,textarea{user-select:text;-webkit-user-select:text}
+#launch{position:fixed;inset:0;z-index:10;background:radial-gradient(ellipse at 80% 60%,#25333b,transparent 65%),#11161b;display:flex;align-items:center;justify-content:space-between;gap:6%;padding:0 9%}
+#ridge{position:absolute;inset:0;overflow:hidden;pointer-events:none;mask-image:linear-gradient(90deg,transparent 15%,#000 82%)}
+#ridge svg{height:100%;width:100%;color:#deaa73;stroke-width:.86;opacity:.54}
+#welcome,#picker{position:relative}
+.signature{display:flex;align-items:center;color:var(--amber);font:600 12px ui-monospace,Menlo,monospace;letter-spacing:2px;gap:10px}
+.signature svg{width:22px;height:22px}
+#launch h1{font-size:clamp(42px,5.5vw,88px);letter-spacing:-.065em;line-height:1.08;margin:20px 0 17px}
+#intro{font-size:16px;color:#c9d0d6}
+#choose{margin:36px 0 13px;display:flex;gap:12px}
+#choose button{padding:0 20px;height:43px;font-size:14px;border:1px solid #ffffff33}
+#chooseMod{background:var(--amber);color:#251908;font-weight:600}
+#chooseMod:hover{background:#ffd2a0}
+#guide{color:#929da7}
+#picker{background:#151a1ff5;border:1px solid var(--line);border-radius:16px;padding:24px;width:49%;max-width:640px;min-width:355px;box-shadow:var(--shadow)}
+#module{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+#amount,#matches small{flex:none;color:var(--dim);font-size:12px}
+#search{border-radius:7px;background:#0f1318;border:1px solid #ffffff22;display:block;width:100%;height:40px;padding:0 13px;margin:18px 0 10px;font:inherit}
+#matches{height:52vh;overflow:auto;scrollbar-width:thin}
+#matches button{display:flex;width:100%;justify-content:space-between;height:59px;border-bottom:1px solid #ffffff0d;text-align:left}
+#matches button span{display:grid;overflow:hidden;font-size:14px;gap:4px}
+#matches button small{font:11px ui-monospace,monospace;color:#99a7af}
+#matches button b{color:var(--amber);font-weight:400}
+#launch.busy #picker,#launch.busy #welcome{visibility:hidden}
+#activity{position:absolute;top:56%;left:9%;color:#ffb695;font-size:14px;max-width:72%;overflow-wrap:anywhere}
+#launch:not(.busy) #activity{top:auto;bottom:6%}
+#launch.busy #activity{top:48%;left:50%;transform:translateX(-50%);border-radius:9px;background:#11161bdd;padding:14px 22px;color:var(--amber)}
+#shoot,#switchScene{color:#e5e5e5}
+#switchScene{font-size:12px;border:1px solid var(--line);height:28px}
+@media(max-width:1130px){.identity strong{display:none}#scene{border:none;padding:0;margin:0}.actions{gap:3px}.actions button{padding:0 8px}}
+@media(max-width:1020px){#check span{display:none}#check.notice-dot svg{display:block}}

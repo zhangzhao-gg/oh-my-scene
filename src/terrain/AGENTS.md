@@ -1,4 +1,4 @@
-# scene-agent/src/terrain/
+# oh-my-scene/src/terrain/
 > L2 | 父级 [场景工具内核](../AGENTS.md)
 
 - `mod.rs` 分类场景地形来源，组合声明与修正层，统一三角形采样、坡度和水位语义。

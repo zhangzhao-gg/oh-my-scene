@@ -1,5 +1,5 @@
 /*
- * [INPUT]: 只读快照、目标字节、可选的计划令牌
+ * [INPUT]: 新旧备份目录、只读快照、目标字节、可选的计划令牌
  * [OUTPUT]: 差异摘要或原子替换后的状态与备份路径
  * [POS]: 唯一 SCO 写入口，撤销也需预览和确认
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
@@ -16,7 +16,13 @@ use std::{
 use tempfile::NamedTempFile;
 
 fn history(p: &Project) -> PathBuf {
-    p.root.join(".scene-agent")
+    let current = p.root.join(".oh-my-scene");
+    let legacy = p.root.join(".scene-agent");
+    if !current.exists() && legacy.exists() {
+        legacy
+    } else {
+        current
+    }
 }
 fn backup_name(p: &Project, s: &Snapshot, data: &[u8]) -> PathBuf {
     history(p).join(format!("{}.backup", hash(&[s.name.as_bytes(), data])))

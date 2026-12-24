@@ -1,0 +1,119 @@
+/*
+ * [INPUT]: Tauri 本地只读命令、共用视口 mount 和 shot 的 PNG 生成
+ * [OUTPUT]: 选择 MOD、检索场景、打开只读快照和本机截图
+ * [POS]: 独立桌面程序入口，不读取外部页面或提供场景写入操作
+ * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
+ */
+import {mount} from '../main.js'
+import {stamp} from './shot.js'
+import {el} from '../details.js'
+const invoke=window.__TAURI__.core.invoke
+const decode=bytes=>JSON.parse(new TextDecoder().decode(bytes))
+let capture=false,items=[]
+function message(text,busy=false){
+  el('launch').classList.toggle('busy',busy)
+  el('activity').textContent=text
+}
+function problem(error){
+  if(capture)return invoke('save_frame',{image:'',point:null,error:String(error)})
+  el('launch').hidden=false
+  message(String(error))
+}
+function contours(){
+  const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg')
+  svg.setAttribute('viewBox','0 0 1300 800')
+  svg.setAttribute('preserveAspectRatio','xMidYMid slice')
+  for(let i=0;i<68;i++){
+    const path=document.createElementNS(ns,'path')
+    const points=[]
+    for(let j=0;j<=360;j++){
+      const t=j*Math.PI/180,r=32+i*10
+      const a=1+.12*Math.sin(t*3+i*.027)+.06*Math.cos(t*7)+.035*Math.sin(t*12-i*.09)
+      const x=1050+r*a*Math.cos(t),y=342+r*a*.73*Math.sin(t)-.24*(x-1050)
+      points.push(x.toFixed(1)+','+y.toFixed(1))
+    }
+    path.setAttribute('d','M'+points.join('L')+'Z')
+    path.setAttribute('opacity',i%5?'.47':'1')
+    svg.append(path)
+  }
+  el('ridge').replaceChildren(svg)
+}
+function show(data){
+  el('launch').hidden=true
+  const viewer=mount(data)
+  const shoot=el('shoot'),back=el('switchScene')
+  el('copy').before(shoot)
+  el('scene').after(back)
+  shoot.hidden=back.hidden=false
+  back.onclick=()=>location.reload()
+  const save=async()=>{
+    shoot.disabled=true
+    try{
+      const frame=await viewer.frame()
+      const {request,...point}=viewer.context()
+      const image=stamp(frame,point)
+      const done=await invoke('save_frame',{image,point,error:''})
+      if(done)viewer.notify('已保存定位截图')
+    }catch(error){
+      if(capture)await problem(error)
+      else viewer.notify(String(error))
+    }finally{shoot.disabled=false}
+  }
+  shoot.onclick=save
+  if(capture)return save()
+}
+async function openScene(item){
+  message('正在打开 '+item.title,true)
+  show(decode(await invoke('load_scene',{scene:item.scene})))
+}
+function search(){
+  const query=el('search').value.trim().toLowerCase()
+  const matches=items.filter(o=>(o.title+' '+o.scene).toLowerCase().includes(query))
+  el('amount').textContent=matches.length+' 个场景'
+  const list=el('matches')
+  list.replaceChildren()
+  if(!matches.length)list.textContent='没有匹配的本地场景'
+  for(const item of matches){
+    const row=document.createElement('button')
+    const title=document.createElement('span'),code=document.createElement('small'),arrow=document.createElement('b')
+    title.textContent=item.title
+    code.textContent=item.scene
+    title.append(code)
+    arrow.textContent='↗'
+    row.append(title,arrow)
+    row.onclick=()=>openScene(item).catch(problem)
+    list.append(row)
+  }
+  list.scrollTop=0
+}
+async function browse(choose){
+  const data=await invoke('library',{choose})
+  message('')
+  if(!data)return
+  items=data.scenes.filter(o=>o.file)
+  el('module').textContent=data.title
+  el('picker').hidden=false
+  el('chooseMod').textContent='更换 MOD'
+  el('guide').textContent='选择场景即可查看'
+  el('search').value=''
+  search()
+  el('search').focus()
+}
+async function start(){
+  message('正在载入场景',true)
+  el('chooseMod').onclick=()=>browse(true).catch(problem)
+  el('chooseGame').onclick=async()=>{
+    try{if(await invoke('base_folder'))el('chooseGame').textContent='已关联本体'}
+    catch(error){problem(error)}
+  }
+  el('search').oninput=search
+  el('search').onkeydown=e=>{
+    if(e.key==='Enter'&&!e.isComposing)el('matches').querySelector('button')?.click()
+  }
+  capture=await invoke('capturing')
+  const bytes=await invoke('initial_data')
+  if(bytes.byteLength)return show(decode(bytes))
+  contours()
+  await browse(false)
+}
+start().catch(problem)

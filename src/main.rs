@@ -1,9 +1,11 @@
 /*
  * [INPUT]: MOD 路径、CLI 参数、JSON 请求或请求文件
- * [OUTPUT]: 场景检查、地表与模型多层查询、变更计划、写入结果或只读查看器
+ * [OUTPUT]: 场景检查、地表与模型多层查询、变更计划、确认写入、桌面窗口、PNG 截图与位置读取
  * [POS]: 独立场景工具入口
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
+#[cfg(feature = "desktop")]
+mod desktop;
 mod edit;
 mod layout;
 mod preview;
@@ -19,7 +21,7 @@ use serde_json::{Value, json};
 use std::{fs, path::PathBuf};
 
 #[derive(Parser)]
-#[command(version, about = "Warband Scene Agent · 场景查询、只读预览与受控编辑")]
+#[command(version, about = "oh-my-scene · 场景查询、只读预览与受控编辑")]
 struct Cli {
     #[arg(long, global = true, default_value = ".")]
     module: PathBuf,
@@ -33,6 +35,10 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Command {
+    /// 打开桌面应用并选择场景
+    Browse,
+    /// 读取原始定位截图中的场景、选点和镜头，不需要 MOD
+    Locate { image: PathBuf },
     /// 输出 Agent 调用说明
     Skill,
     /// 查找场景，包含未注册文件及无 SCO 的条目
@@ -70,7 +76,8 @@ enum Command {
         /// 规划时同时生成只读验收快照
         #[arg(long, conflicts_with = "apply")]
         out: Option<PathBuf>,
-        #[arg(long, requires = "out")]
+        /// 在独立桌面窗口查看，不写入场景
+        #[arg(long, conflicts_with = "apply")]
         open: bool,
     },
     /// 预览撤销，--apply TOKEN 才恢复
@@ -79,13 +86,13 @@ enum Command {
         #[arg(long)]
         apply: Option<String>,
     },
-    /// 导出本机只读 HTML，可预览未写入请求
+    /// 打开桌面场景。--out 可单独导出 PNG 或离线 HTML
     View {
         scene: String,
         #[arg(long)]
         request: Option<String>,
         #[arg(long)]
-        out: PathBuf,
+        out: Option<PathBuf>,
         #[arg(long)]
         open: bool,
         #[arg(long)]
@@ -292,6 +299,9 @@ fn catalog(p: &Project, query: &Option<String>) -> Value {
     json!(items.collect::<Vec<_>>())
 }
 fn run(cli: Cli) -> Result<Value> {
+    if let Command::Locate { image } = &cli.cmd {
+        return preview::locate(image);
+    }
     let p = Project::open(&cli.module)?;
     match cli.cmd {
         Command::List { query } => Ok(list(&p, &query)),
@@ -326,8 +336,9 @@ fn run(cli: Cli) -> Result<Value> {
             let world = layout::World::read(&p, &s, cli.game.as_deref(), cli.water_level, true);
             let plan = plan(&world, &request)?;
             let mut result = store::transaction(&p, &s, &plan.bytes, false, apply.as_deref())?;
-            if let Some(out) = out {
-                result["preview"] = preview::render(&world, Some(&plan), &out, open, false, None)?;
+            if open || out.is_some() {
+                result["preview"] =
+                    preview::render(&world, Some(&plan), out.as_deref(), open, false, None)?;
             }
             result["changes"] = Value::Array(plan.changes);
             result["warnings"] = json!(plan.warnings);
@@ -356,22 +367,47 @@ fn run(cli: Cli) -> Result<Value> {
                 !map_only || request.is_some(),
             );
             let pending = request.as_deref().map(|r| plan(&world, r)).transpose()?;
-            preview::render(&world, pending.as_ref(), &out, open, map_only, focus)
+            preview::render(
+                &world,
+                pending.as_ref(),
+                out.as_deref(),
+                open || out.is_none(),
+                map_only,
+                focus,
+            )
         }
-        Command::Skill => unreachable!(),
+        Command::Skill | Command::Browse | Command::Locate { .. } => unreachable!(),
     }
 }
 fn main() {
+    #[cfg(feature = "desktop")]
+    if let Some(start) = desktop::startup() {
+        if let Err(e) = start {
+            fail(e)
+        }
+        return;
+    }
     let cli = Cli::parse();
+    if matches!(cli.cmd, Command::Browse) {
+        #[cfg(feature = "desktop")]
+        if let Err(e) = desktop::browse(cli.module, cli.game, cli.water_level) {
+            fail(e)
+        }
+        #[cfg(not(feature = "desktop"))]
+        fail(anyhow::anyhow!("当前构建未包含桌面窗口"));
+        #[cfg(feature = "desktop")]
+        return;
+    }
     if matches!(cli.cmd, Command::Skill) {
         print!("{}", include_str!("../SKILL.md"));
         return;
     }
     match run(cli) {
         Ok(v) => println!("{v}"),
-        Err(e) => {
-            eprintln!("{}", json!({"error":format!("{e:#}")}));
-            std::process::exit(1)
-        }
+        Err(e) => fail(e),
     }
+}
+fn fail(e: anyhow::Error) -> ! {
+    eprintln!("{}", json!({"error":format!("{e:#}")}));
+    std::process::exit(1)
 }
