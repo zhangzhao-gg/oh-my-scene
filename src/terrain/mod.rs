@@ -1,9 +1,10 @@
 /*
  * [INPUT]: 场景声明、SCO 编辑层、生成器、涂层和可选的实测水位
- * [OUTPUT]: 图层编号、带适用范围和原因的地形、同 XY 位置的地面/水深/寻路高度
+ * [OUTPUT]: 地形参数、植被预览、图层编号、带适用范围和原因的地形、同 XY 位置的地面/水深/寻路高度
  * [POS]: 查看、布置和校验共享的空间参考
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
+pub mod environment;
 mod generate;
 mod noise;
 mod paint;
@@ -26,6 +27,7 @@ pub struct Landscape {
     pub declared: Option<f32>,
 }
 pub struct Terrain {
+    code: environment::Code,
     grid: Grid,
     pub z: Vec<f32>,
     pub diagonal: Vec<u8>,
@@ -99,7 +101,7 @@ impl Landscape {
         let Some(t) = &self.mesh else {
             return json!({"available":false,"reason":self.reason,"declared_water_z":self.declared});
         };
-        json!({"available":true,"grid":[t.grid.w,t.grid.h],"step":t.grid.step,"extent":t.grid.meters(),
+        json!({"available":true,"generator":t.code.info(),"grid":[t.grid.w,t.grid.h],"step":t.grid.step,"extent":t.grid.meters(),
             "water_plane_z":t.plane,"water_source":t.source,"declared_water_z":self.declared,
             "wet_vertices":t.z.iter().filter(|&&v|v<t.plane).count(),
             "layers": t.layers.iter().map(|l|l.name.as_str()).collect::<Vec<_>>()})
@@ -124,7 +126,8 @@ impl Landscape {
 impl Terrain {
     fn build(site: &Site, s: &Scene, level: Option<f32>) -> Result<Self> {
         Source::of(site).validate()?;
-        let key = Key::parse(site.terrain_code.as_deref().context("缺少地形码")?)?;
+        let code = environment::Code::parse(site.terrain_code.as_deref().context("缺少地形码")?)?;
+        let key = Key::from_code(code);
         let grid = key.grid;
         let edits = s.terrain.as_ref();
         if let Some(e) = edits {
@@ -151,6 +154,7 @@ impl Terrain {
             None => (-0.3, "macos_river_estimate"),
         };
         Ok(Self {
+            code,
             grid,
             z,
             diagonal,

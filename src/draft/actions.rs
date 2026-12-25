@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 标签 ID、期望版本、目标 MOD、布置请求
- * [OUTPUT]: 草稿最终快照、并发安全的草稿命令及应用校验
+ * [OUTPUT]: 包含地形码的草稿最终快照、并发安全的草稿命令及应用校验
  * [POS]: 只在用户确认指定预览后走 store 事务
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -116,9 +116,12 @@ impl Tab {
             .transpose()
     }
     pub fn resolved(&self) -> Result<(Project, Snapshot, Vec<Option<usize>>)> {
-        let (p, mut s) = self.load()?;
+        let (mut p, mut s) = self.load()?;
         let world = World::read(&p, &s, self.game.as_deref(), self.level, self.dirty);
         let ids = if let Some(plan) = self.plan(&world, None)? {
+            if let Some(site) = plan.site {
+                p.sites.insert(s.name.clone(), site);
+            }
             s.scene = crate::sco::Scene::parse(&plan.bytes)?;
             s.data = plan.bytes;
             plan.original_ids
@@ -158,7 +161,7 @@ impl Tab {
         }
         let world = World::read(&p, &s, self.game.as_deref(), self.level, true);
         let plan = edit::plan(&world, serde_json::from_value(request)?)?;
-        let mut result = store::transaction(&p, &s, &plan.bytes, false, None)?;
+        let mut result = store::save(&p, &s, &plan, None)?;
         result.as_object_mut().unwrap().remove("token");
         let req = json!(plan.request);
         result["review"] = json!(plan.review);
@@ -237,7 +240,7 @@ impl Tab {
         let (p, s) = self.load()?;
         let world = World::read(&p, &s, self.game.as_deref(), self.level, true);
         let plan = self.plan(&world, None)?.context("没有待应用的草稿")?;
-        let mut dry = store::transaction(&p, &s, &plan.bytes, false, None)?;
+        let mut dry = store::save(&p, &s, &plan, None)?;
         let token = hash(&[
             self.id.as_bytes(),
             &version.to_le_bytes(),
@@ -252,7 +255,7 @@ impl Tab {
                     .find(|t| t.id == self.id)
                     .context("标签不存在")?;
                 tab.guard(version)?;
-                let result = store::transaction(&p, &s, &plan.bytes, false, dry["token"].as_str())?;
+                let result = store::save(&p, &s, &plan, dry["token"].as_str())?;
                 tab.push(None, "已应用");
                 tab.focus = None;
                 Ok(result)
@@ -289,7 +292,7 @@ impl Tab {
         });
         let mut data = crate::preview::snapshot(&world, plan.as_ref(), self.map_only, focus)?;
         if let Some(plan) = plan {
-            let dry = store::transaction(&p, &s, &plan.bytes, false, None)?;
+            let dry = store::save(&p, &s, &plan, None)?;
             data["confirmation"] = json!(hash(&[
                 self.id.as_bytes(),
                 &self.version.to_le_bytes(),

@@ -1,5 +1,5 @@
 /*
- * [INPUT]: scenes.txt 地形码、noise 的随机流和 river 的河床
+ * [INPUT]: environment 地形参数、noise 的随机流和 river 的河床
  * [OUTPUT]: Warband 基础高度场与涂色前的地表权重
  * [POS]: 从六个 32 位字段重建确定性地形，独立于 SCO 编辑层
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
@@ -9,7 +9,7 @@ use super::{
     river,
 };
 use crate::sco::Vec3;
-use anyhow::{Result, ensure};
+
 use std::f32::consts::PI;
 
 pub(super) const MOVES: [[i32; 2]; 8] = [
@@ -66,23 +66,11 @@ pub(super) struct Key {
     roughness: f32,
 }
 impl Key {
-    pub fn parse(text: &str) -> Result<Self> {
-        let s = text
-            .strip_prefix("0x")
-            .or_else(|| text.strip_prefix("0X"))
-            .unwrap_or(text);
-        ensure!(
-            (40..=48).contains(&s.len()) && s.bytes().all(|v| v.is_ascii_hexdigit()),
-            "地形码无效"
-        );
-        let mut words = [0u32; 6];
-        for (slot, bytes) in words.iter_mut().zip(s.as_bytes().rchunks(8)) {
-            *slot = u32::from_str_radix(std::str::from_utf8(bytes)?, 16)?;
-        }
-        let [seed, water, _, size, biome, options] = words;
+    pub fn from_code(code: super::environment::Code) -> Self {
+        let [seed, water, _, size, biome, options] = code.0;
         let step = (options & 3) + 2;
         let samples = |v: u32| ((v & 1023) / step).clamp(40, 250) as usize + 1;
-        Ok(Self {
+        Self {
             grid: Grid {
                 w: samples(size),
                 h: samples(size >> 10),
@@ -96,7 +84,7 @@ impl Key {
             hill: ((biome >> 7) & 127) as f32,
             valley: (biome & 127) as f32 / 100.,
             roughness: ((biome >> 14) & 127).min(99) as f32,
-        })
+        }
     }
     pub fn generate(&self) -> Base {
         let mut rng = Random(self.terrain);

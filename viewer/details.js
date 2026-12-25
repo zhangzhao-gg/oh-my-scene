@@ -1,10 +1,10 @@
 /*
  * [INPUT]: world 的取点结果、Rust 场景元信息和检查列表
- * [OUTPUT]: 按需展示单点、碰撞图层、按类汇总的检查、可定位的明细和截图提示
+ * [OUTPUT]: 展示估算植被与地形参数、单点、碰撞图层、按类汇总的检查、可定位的明细和截图提示
  * [POS]: 只读面板，不参与场景数据修改
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
-export const names={ground:'地面',water:'水面',prop:'道具',flora:'植被',item:'物品',entry:'入口点',passage:'通道',
+export const names={ground:'地面',water:'水面',prop:'道具',flora:'手工植被',grass:'草丛 · 估算',tree:'树木 · 估算',shrub:'灌木 · 估算',rock:'岩石 · 估算',item:'物品',entry:'入口点',passage:'通道',
   collision:'碰撞体',avoid:'漫游避障',hidden:'隐藏对象',placeholder:'占位标记',unused:'未使用',nav:'寻路面',grid:'网格',diff:'变更标记',surface:'寻路面',interior:'室内模型'}
 const warnings={unknown_ground:'无法还原地面',underwater:'可能浸水',steep:'坡度较大',
   above_surface:'底部悬空',below_ground:'埋入地面',on_nav:'位于寻路面上',outside:'超出地形',
@@ -107,7 +107,8 @@ export function report(data,rows,pending,locate){
   row(node,'寻路面',data.faces.length)
   if(pending){
     const ops=data.spatial||[]
-    const terrain=ops.filter(v=>v.op.startsWith('terrain.'))
+    const terrain=ops.filter(v=>v.op.startsWith('terrain.')&&v.op!=='terrain.generate')
+    if(ops.some(v=>v.op==='terrain.generate'))append(node,'p','应用时将更改 scenes.txt 中的地形码。原有对象和寻路面不会自动移动。')
     if(terrain.length)row(node,'地形笔刷',terrain.length+' 次')
     for(const r of ops){
       if(r.op==='navmesh.rebuild'){
@@ -127,6 +128,19 @@ export function report(data,rows,pending,locate){
   }
   if(t.available){
     row(node,'地形范围',t.extent.join(' × ')+' m')
+    const settings=t.generator?.settings,n=data.nature?.summary
+    if(settings){
+      row(node,'自然植被',settings.vegetation+' / 127')
+      row(node,'自动长草',settings.disable_grass?'关':'开')
+      row(node,'植被种子',settings.flora_seed)
+    }
+    if(n?.reason)append(node,'p','无自然层预览 · '+n.reason)
+    if(n?.total){
+      row(node,'自然层估算',n.total+' 处')
+      append(node,'p','位置和数量为'+(n.limited?'限量采样':'估算')+'，实际以游戏为准。可在图层中隐藏。')
+      if(n.simplified_models?.length)append(node,'p','部分模型面数较高，使用简化外形。')
+      if(n.missing_models?.length)append(node,'p',n.missing_models.length+' 种模型缺失，使用简化外形。')
+    }
     row(node,water(t),meter(t.water_plane_z))
     if(t.declared_water_z!=null)row(node,'场景表水位',meter(t.declared_water_z))
   }else append(node,'p',t.reason)

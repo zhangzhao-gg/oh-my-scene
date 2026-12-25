@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 合成四顶点高度、两层寻路面、桌面 Agent 入口和离线查看器的地形函数
- * [OUTPUT]: 三角形切向、材质、河岸、导航高度、提示词和场景查询回归断言
+ * [OUTPUT]: 三角形切向、材质、河岸、导航高度、提示词、自然层摘要和场景查询回归断言
  * [POS]: Node 无窗口验证，不读取本机游戏数据
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -69,11 +69,13 @@ test('窗口查询区分原场景和方案，排除视角、选点和渲染数�
   const prop={id:0,kind:'prop'},entry={id:1,kind:'entry'}
   const data={name:'scn_test',revision:'v1',title:'测试',original:[prop],
     proposed:[prop,entry],originalIds:[0,null],faces:[[]],request:{ops:[]},
+    nature:{summary:{grass:123,estimated:true},batches:{blade:[1,2,3]}},
     camera:{},selection:{},textures:{},token:'private'}
   const before=visibleScene(data,false),after=visibleScene(data,true)
   assert.equal(before.request,null)
   assert.deepEqual(before.counts,{prop:1})
   assert.equal(after.count,2)
+  assert.deepEqual(after.nature,{grass:123,estimated:true})
   assert.deepEqual(after.counts,{prop:1,entry:1})
   assert.deepEqual(after.request,data.request)
   assert.deepEqual(after.objects.map(o=>o.original_id),[0,null])

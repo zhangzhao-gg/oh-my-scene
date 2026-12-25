@@ -124,12 +124,36 @@ oh-my-scene locate bridge.png
 
 河面高度没有在 Windows、WSE2 或动态脚本环境中逐场景确认。数据参考 [Swyter 的 SCO 二进制模板](https://github.com/Swyter/mab-tools/blob/master/mab_sco_file.bt)、[SceneObj 格式说明](https://mbmodwiki.github.io/SceneObj) 和 [地形码字段](https://github.com/Swyter/mab-tools/blob/master/terrain.html)。地形生成算法和兼容所需的置换、梯度数值参考 [cmpxchg8b 和 Swyter 的 TerrainGen](https://github.com/Swyter/warband-terraingen) 的 41e2218 版本，Rust 实现无外部生成器依赖。开发时对照 138 个不同地形码的 4,094,252 个基础高度，最大绝对差低于 0.000003 米。该对照仅覆盖基础高度，不代表游戏内最终渲染精度。
 
+## 地形生成与自然植被
+
+开发版可以直接试地形码，也可以在固定室外场景上改一部分参数。以下命令在 MOD 根目录执行。需要本体资源时加全局参数 `--game "本体目录"`。
+
+```sh
+oh-my-scene terrain --set '{"size_x":600,"size_y":600,"region_detail":1,"hill_height":35,"place_river":true,"vegetation":80}' --out hills.html
+oh-my-scene terrain scn_gekokujo_bridge_1
+oh-my-scene terrain --tab ID --set '{"vegetation":0,"disable_grass":true}'
+```
+
+第一条导出独立预览。第二条查看已有场景。第三条保留该草稿已有的操作，返回调整后的完整 request。将这个字段存为 plan.json，通过 `draft save ID --version N --request @plan.json` 保存，再在桌面切换原场景和草稿。以上命令都不会直接改 MOD。也可把游戏导出的十六进制码传给 `terrain --code HEX`。
+
+| 要改的内容 | 参数与范围 |
+| --- | --- |
+| 地貌 | region_type 取 2、3、4、5，对应草原、平原、雪地、沙漠。森林变体依次为 10、11、12、13 |
+| 长宽、精度 | size_x、size_y 各 1 至 1023 米。region_detail 从 0 到 3，步长从 2 到 5 米。每轴按整格取值，限制在 40 至 250 格，以 surface.extent 为准 |
+| 山谷与河道 | hill_height、valley_size、ruggedness 各 0 至 127。place_river、deep_water 是开关。shade_occluded 可编解码，预览不模拟该光照选项 |
+| 自然层 | vegetation 取 0 至 127，控制预览中的树木、灌木和石块。disable_grass 单独控制自动长草 |
+| 独立种子 | terrain_seed、river_seed、flora_seed 均为 0 至 2147483647 |
+
+每份请求可有一条 `terrain.generate`，可指定 code 和局部 set。工具先重建基础地形，叠加原有高差与涂层，再计算画笔、贴地摆放和寻路。已有地表与新网格不兼容时会拒绝写入。原有物件和寻路面保持原坐标，需要检查悬空、埋地及通行。随机任务、室内和未声明场景不支持直接改码。独立预览不会创建场景或注册脚本。
+
+自然层依次查找 MOD 的 Data、MOD 根目录、本体 Data 中的 flora_kinds.txt。工具按地貌、种类、密度和种子采样，排除水下、陡坡、道路和裸土。模型来自 BRF，缺失或超出渲染预算时显示简化轮廓。草、灌木、树、岩石可单独隐藏。数量和位置为限量估算，未复刻游戏运行时的全部规则，不参与碰撞、寻路和对象编号，也不会写成手工植被。最后请进游戏核对。
+
 ## 写入边界
 
 - 读取 SCO v2 至 v4 和只含入口记录的旧式无头表。可编辑有完整寻路段的 v4 SCO 内的道具、植被、入口、通道、固定地形和 AI 寻路网格，可移动现有物品。未涉及的段保留原字节。
 - `create scn_new` 建空文件，`--from SCENE` 克隆。确认后只新建 SCO，不覆盖，不自动注册到场景表，不支持通过 undo 删除。无需修改 BRF、物品表或脚本。
 - 计划使用原场景记录号。只在定义唯一的情况下按名称解析过期编号。复制沿用当前表编号，原件保持不变。单独修复原编号须明确请求 `reindex`。
-- 默认只生成计划。确认令牌绑定目标路径、定义表、原始版本与目标字节。写入前加锁、复读，备份到 MOD 的 `.oh-my-scene`（只有旧 `.scene-agent` 目录时沿用它），在 SceneObj 内原子替换。撤销按当前内容匹配备份。请勿与游戏编辑器同时写入。
+- 默认只生成计划。确认令牌绑定目标路径、定义表、原始版本与目标字节。写入前加锁、复读，备份到 MOD 的 `.oh-my-scene`（只有旧 `.scene-agent` 目录时沿用它），逐个文件原子替换。单独改码只替换 scenes.txt 目标行的地形码。混合改动还会写入 SCO，第二步失败会尝试回滚场景表。两次替换无法保证断电时同时完成。撤销按当前地形码和 SCO 内容匹配备份，保留其他场景。工具不改脚本，使用模块系统时请在下次编译前把地形码同步到 module_scenes.py。请勿与游戏编辑器同时写入。
 - 图层可显示 BRF 静态碰撞体，开启「漫游避障」限制自由镜头穿墙。球和胶囊用保守包围盒。寻路重建以单层地表和桥面为基础，无法保留多层手工网格。连通性按坡度、共享边宽和可选静态采样估计。布局提示另按静态首帧模型、方向包围盒和入口净空估算。游戏物理碰撞体、脚本、实际通行、动态效果和特殊着色仍需进游戏验证。
 
 ## 更新应用

@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 工作簿目录的桌面实例锁、CLI 私有管道或用户选择的 MOD、共用的场景快照与 Tauri 2
- * [OUTPUT]: 启动时只读检查版本、本机应用窗口、场景检索、工作簿预览、确认应用、通用 Agent 提示词、当前窗口摘要与 PNG 文件
+ * [OUTPUT]: 启动时只读检查版本、本机应用窗口、场景检索、工作簿预览、确认应用地形码或 SCO、通用 Agent 提示词、当前窗口摘要与 PNG 文件
  * [POS]: 单窗口桌面，只有已展示的草稿可经本机确认进入事务
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -261,8 +261,20 @@ async fn tab_action(
         }
         let b = draft::read().map_err(|e| e.to_string())?;
         let t = b.tab(&id).map_err(|e| e.to_string())?;
+        let request = t
+            .request(version)
+            .map_err(|e| e.to_string())?
+            .ok_or("草稿为空")?;
+        let files = if request["ops"]
+            .as_array()
+            .is_some_and(|a| a.iter().any(|v| v["op"] == "terrain.generate"))
+        {
+            "将修改 scenes.txt 的地形码，有对象或地表等改动时也会写入 SCO。请在重新编译前同步 module_scenes.py。"
+        } else {
+            "仅写入 SCO。"
+        };
         let message = format!(
-            "将「{}」第 {} 版写入 {} 的 {}。原文件会自动备份，同一场景的其他草稿可能需要重新核对。",
+            "将「{}」第 {} 版写入 {} 的 {}。{files}原文件会自动备份，同一场景的其他草稿可能需要重新核对。",
             t.name,
             seq,
             t.module.display(),

@@ -1,7 +1,7 @@
 /*
- * [INPUT]: 新旧备份目录、只读快照、目标字节、可选的计划令牌
+ * [INPUT]: 新旧备份目录、只读快照、目标地形码及字节、可选的计划令牌
  * [OUTPUT]: 跨平台锁文件句柄、创建与克隆、差异摘要或原子替换后的状态与备份路径
- * [POS]: 唯一 SCO 写入口，撤销也需预览和确认
+ * [POS]: 唯一 SCO 和 scenes.txt 地形码写入口，撤销也需预览和确认
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 use crate::project::{Project, Snapshot, hash, regular};
@@ -31,7 +31,7 @@ fn existing(dir: &Path) -> Result<()> {
     ensure!(dir.symlink_metadata()?.is_dir(), "备份目录不能是符号链接");
     Ok(())
 }
-pub fn previous(p: &Project, s: &Snapshot) -> Result<Vec<u8>> {
+fn previous(p: &Project, s: &Snapshot) -> Result<Vec<u8>> {
     existing(&history(p)).context("没有可用备份")?;
     let file = backup_name(p, s, &s.data);
     regular(&file).context("当前场景没有对应备份")?;
@@ -80,46 +80,133 @@ fn lock(p: &Project) -> Result<fs::File> {
     }
     Ok(f)
 }
-fn commit(p: &Project, s: &Snapshot, data: &[u8], undo: bool) -> Result<PathBuf> {
-    let _guard = lock(p)?;
-    let current = Project::open(&p.root)?.load(&s.name)?;
-    ensure!(
-        current.path == s.path && current.revision == s.revision,
-        "写入前场景或定义已改变"
-    );
-    let staging = temp(&s.path, data)?;
-    staging
-        .as_file()
-        .set_permissions(s.path.metadata()?.permissions())?;
-    let backup = backup_name(p, s, data);
-    let mut saved = hash(&[s.name.as_bytes(), data, &s.data]).into_bytes();
-    saved.extend(&s.data);
-    let file = if undo {
-        ensure!(previous(p, s)? == data, "撤销目标已变化");
-        let copy = tempfile::Builder::new()
-            .prefix("before-undo-")
-            .suffix(".sco.bak")
-            .tempfile_in(history(p))?;
-        let (mut f, path) = copy.keep()?;
-        f.write_all(&s.data)?;
-        f.sync_all()?;
-        path
-    } else {
-        if backup.try_exists()? {
-            regular(&backup)?;
+// ---- 只替换目标行第十一列，保留原编码、BOM、换行和其余场景 ----
+fn replace_code(raw: &[u8], name: &str, old: &str, new: &str) -> Result<Vec<u8>> {
+    let lines = raw.strip_prefix(b"\xef\xbb\xbf").unwrap_or(raw);
+    for line in lines.split(|b| *b == b'\n') {
+        let mut fields = line
+            .split(u8::is_ascii_whitespace)
+            .filter(|v| !v.is_empty());
+        if !fields
+            .next()
+            .is_some_and(|id| id.eq_ignore_ascii_case(name.as_bytes()))
+        {
+            continue;
         }
-        temp(&backup, &saved)?.persist(&backup)?;
-        backup
-    };
-    let fresh = Project::open(&p.root)?.load(&s.name)?;
+        let field = fields.nth(9).context("场景声明缺少地形码")?;
+        ensure!(field == old.as_bytes(), "场景地形码已改变");
+        let i = field.as_ptr() as usize - raw.as_ptr() as usize;
+        let changed = [&raw[..i], new.as_bytes(), &raw[i + field.len()..]].concat();
+        ensure!(changed.len() <= 64 * 1024 * 1024, "场景表过大");
+        return Ok(changed);
+    }
+    anyhow::bail!("未找到对应的场景声明")
+}
+fn code<'a>(p: &'a Project, s: &Snapshot) -> &'a str {
+    p.sites[&s.name].terrain_code.as_deref().unwrap_or("")
+}
+fn checkpoint(p: &Project, s: &Snapshot, data: &[u8], key: &str) -> PathBuf {
+    history(p).join(format!(
+        "{}.state",
+        hash(&[s.name.as_bytes(), data, key.as_bytes()])
+    ))
+}
+fn restore(p: &Project, s: &Snapshot) -> Result<(Vec<u8>, String)> {
+    existing(&history(p)).context("没有可用备份")?;
+    let current = code(p, s);
+    let path = checkpoint(p, s, &s.data, current);
+    if !path.try_exists()? {
+        return Ok((previous(p, s)?, current.to_owned()));
+    }
+    regular(&path)?;
+    let raw = fs::read(path)?;
+    let (digest, body) = raw.split_at_checked(64).context("备份损坏")?;
     ensure!(
-        fresh.path == s.path && fresh.revision == s.revision,
-        "写入前文件或定义已改变，取消"
+        digest == hash(&[s.name.as_bytes(), &s.data, current.as_bytes(), body]).as_bytes(),
+        "备份校验失败"
     );
-    staging.persist(&s.path)?;
+    let (&size, rest) = body.split_first().context("备份截断")?;
+    let (key, data) = rest.split_at_checked(size as usize).context("备份截断")?;
+    let old = std::str::from_utf8(key)?;
+    if old != current {
+        crate::terrain::environment::Code::parse(old)?;
+        crate::terrain::environment::Code::parse(current)?;
+    }
+    Scene::parse(data)?;
+    Ok((data.to_vec(), old.to_owned()))
+}
+fn stage(path: &Path, data: &[u8]) -> Result<NamedTempFile> {
+    regular(path)?;
+    let file = temp(path, data)?;
+    file.as_file()
+        .set_permissions(path.metadata()?.permissions())?;
     Ok(file)
 }
+fn fresh(p: &Project, s: &Snapshot) -> Result<()> {
+    let now = Project::open(&p.root)?.load(&s.name)?;
+    ensure!(
+        now.path == s.path && now.revision == s.revision,
+        "写入前文件或定义已改变，取消"
+    );
+    Ok(())
+}
+fn save_backup(p: &Project, s: &Snapshot, data: &[u8], key: &str, undo: bool) -> Result<PathBuf> {
+    let old = code(p, s).as_bytes();
+    let mut body = vec![u8::try_from(old.len())?];
+    body.extend(old);
+    body.extend(&s.data);
+    let mut saved = hash(&[s.name.as_bytes(), data, key.as_bytes(), &body]).into_bytes();
+    saved.extend(body);
+    if undo {
+        let (target, original) = restore(p, s)?;
+        ensure!(target == data && original == key, "撤销目标已变化");
+        return Ok(temp(&history(p).join("before-undo"), &saved)?.keep()?.1);
+    }
+    let path = checkpoint(p, s, data, key);
+    if path.try_exists()? {
+        regular(&path)?
+    }
+    temp(&path, &saved)?.persist(&path)?;
+    Ok(path)
+}
+fn commit(p: &Project, s: &Snapshot, data: &[u8], key: &str, undo: bool) -> Result<PathBuf> {
+    let _guard = lock(p)?;
+    fresh(p, s)?;
+    let txt = p.root.join("scenes.txt");
+    let table = if code(p, s) != key {
+        regular(&txt)?;
+        let original = fs::read(&txt)?;
+        let changed = replace_code(&original, &s.name, code(p, s), key)?;
+        Some((stage(&txt, &changed)?, original))
+    } else {
+        None
+    };
+    let sco = (data != s.data).then(|| stage(&s.path, data)).transpose()?;
+    let backup = save_backup(p, s, data, key, undo)?;
+    fresh(p, s)?;
+    if let Some((file, original)) = table {
+        ensure!(fs::read(&txt)? == original, "场景表已改变");
+        file.persist(&txt)?;
+        if let Some(file) = sco
+            && let Err(e) = file.persist(&s.path)
+        {
+            stage(&txt, &original)?
+                .persist(&txt)
+                .with_context(|| format!("写入和回滚失败，备份 {}", backup.display()))?;
+            anyhow::bail!("SCO 写入失败，已还原场景表。{e}");
+        }
+    } else if let Some(file) = sco {
+        file.persist(&s.path)?;
+    }
+    Ok(backup)
+}
 // ---- 新场景绝不覆盖既有路径，场景注册仍由 MOD 作者控制 ----
+pub fn empty_scene() -> Vec<u8> {
+    [-717_i32, 4, 0, 12, 0, 0, 0]
+        .into_iter()
+        .flat_map(i32::to_le_bytes)
+        .collect()
+}
 pub fn create(p: &Project, name: &str, from: Option<&str>, apply: Option<&str>) -> Result<Value> {
     ensure!(
         name.starts_with("scn_")
@@ -141,10 +228,7 @@ pub fn create(p: &Project, name: &str, from: Option<&str>, apply: Option<&str>) 
         );
         s.data
     } else {
-        [-717_i32, 4, 0, 12, 0, 0, 0]
-            .into_iter()
-            .flat_map(i32::to_le_bytes)
-            .collect()
+        empty_scene()
     };
     let scene = Scene::parse(&bytes)?;
     let token = hash(&[
@@ -172,16 +256,35 @@ pub fn create(p: &Project, name: &str, from: Option<&str>, apply: Option<&str>) 
     }
     Ok(info)
 }
-pub fn transaction(
+pub fn save(
+    p: &Project,
+    s: &Snapshot,
+    plan: &crate::edit::Plan,
+    apply: Option<&str>,
+) -> Result<Value> {
+    let key = plan
+        .site
+        .as_ref()
+        .and_then(|site| site.terrain_code.as_deref())
+        .unwrap_or(code(p, s));
+    transaction(p, s, &plan.bytes, key, false, apply)
+}
+pub fn undo(p: &Project, s: &Snapshot, apply: Option<&str>) -> Result<Value> {
+    let (data, key) = restore(p, s)?;
+    transaction(p, s, &data, &key, true, apply)
+}
+fn transaction(
     p: &Project,
     s: &Snapshot,
     data: &[u8],
+    key: &str,
     undo: bool,
     apply: Option<&str>,
 ) -> Result<Value> {
-    ensure!(data != s.data, "无变更");
+    let old = code(p, s);
+    ensure!(data != s.data || key != old, "无变更");
     ensure!(
-        data.len() <= 64 * 1024 * 1024 - 64 && s.data.len() <= 64 * 1024 * 1024 - 64,
+        data.len() <= 64 * 1024 * 1024 - 320 && s.data.len() <= 64 * 1024 * 1024 - 320,
         "文件过大"
     );
     let action = if undo { "undo" } else { "edit" };
@@ -189,16 +292,22 @@ pub fn transaction(
         action.as_bytes(),
         s.path.as_os_str().as_encoded_bytes(),
         s.revision.as_bytes(),
+        key.as_bytes(),
         data,
     ]);
     let mut result = json!({"scene":s.name,"action":action,"revision":s.revision,"applied":false,
         "token":token,"before":s.scene.objects.len(),"after":Scene::parse(data)?.objects.len()});
+    result["sco_changed"] = json!(data != s.data);
+    if old != key {
+        result["terrain_change"] = json!({"file":"scenes.txt","before":old,"after":key,
+            "source":{"file":"Module_system/module_scenes.py","scene":s.name.trim_start_matches("scn_"),"written":false,"replace_with":key}});
+    }
     if let Some(confirmation) = apply {
         ensure!(confirmation == token, "令牌不匹配，请重新生成计划");
-        let backup = commit(p, s, data, undo)?;
+        let backup = commit(p, s, data, key, undo)?;
         result["backup"] = json!(backup);
         result["applied"] = json!(true);
-        result["revision"] = json!(hash(&[p.digest.as_bytes(), s.name.as_bytes(), data]));
+        result["revision"] = json!(Project::open(&p.root)?.load(&s.name)?.revision);
     }
     Ok(result)
 }

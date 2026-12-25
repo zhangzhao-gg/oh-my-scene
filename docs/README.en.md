@@ -47,12 +47,13 @@ You need a Warband mod and an AI agent that can run local commands, such as Code
    > Place four shops on each side of the bridge approach. Add stalls outside two shops. Leave room for horses to cross. Save a draft for me to review.
 
 3. **Review the draft.** Switch between 原场景 (Original) and 草稿 (Draft) from the same camera, or click 漫游 (Walk) to explore. To move a stall, select it, click 截图 (Screenshot) and send the original PNG to your agent. It can read the point you selected.
-4. **Apply the changes.** Click 应用草稿 (Apply draft) and confirm the scene and revision. The app backs up the original before writing to `SceneObj`. Test movement and scripts in game.
+4. **Apply the changes.** Click 应用草稿 (Apply draft) and confirm the scene and revision. The app backs up the original before saving. Object and brush edits affect the SCO. Terrain generation updates the scene code in `scenes.txt`. Test movement and scripts in game.
 
 ## What to ask your agent
 
 | Task | Example request |
 | --- | --- |
+| Generate terrain and preview vegetation (development build) | Keep the bridge and roads, thin out the trees, and show me a second draft without grass. |
 | Shape and paint terrain | Raise the north slope five meters and flatten the top. Paint a dirt road from the foot of the hill to the gate. |
 | Place props | Line the riverbank with houses. Leave space for a market near the bridge. |
 | Set entry points | Add a spawn inside the south gate facing the bridge. Keep existing entry numbers. |

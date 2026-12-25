@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 场景快照、地形与模型支撑面、带版本号的批量请求
- * [OUTPUT]: 空间操作、布置请求与来源、变更清单、原始编号映射、模型支撑关系和复读校验
+ * [OUTPUT]: 地形声明、空间操作、布置请求与来源、变更清单、原始编号映射、模型支撑关系和复读校验
  * [POS]: 无副作用批量编辑层
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -94,6 +94,7 @@ fn prop() -> String {
 }
 
 pub struct Plan {
+    pub site: Option<crate::project::Site>,
     pub spatial: Vec<Value>,
     pub request: Request,
     pub inserted_by: Vec<(usize, usize)>,
@@ -500,6 +501,7 @@ impl Batch {
             .push("只执行明确指定的地形和寻路修改。请在游戏内验证碰撞、通行和脚本。".into());
         Ok(Plan {
             spatial: vec![],
+            site: None,
             request,
             inserted_by,
             bytes,
@@ -527,6 +529,9 @@ pub fn plan(world: &World, request: Request) -> Result<Plan> {
         "一次允许 1 至 1000 条操作"
     );
     let mut report = vec![];
+    let generated = crate::terrain::environment::prepare(world, &request.ops, &mut report)?;
+    let base = generated.as_ref().map(|p| world.rebind(p, src));
+    let world = base.as_ref().unwrap_or(world);
     let prepared = crate::mesh::prepare(world, &request.ops, &mut report)?;
     let edited = prepared.as_ref().map(|s| world.with_source(s));
     let world = edited.as_ref().unwrap_or(world);
@@ -549,6 +554,10 @@ pub fn plan(world: &World, request: Request) -> Result<Plan> {
         );
     }
     let mut plan = batch.finish(world, request, inserted_by)?;
+    if let Some(p) = &generated {
+        plan.site = Some(p.sites[&src.name].clone());
+        plan.warnings.push("将修改 scenes.txt。原有对象和寻路面保留原坐标，需检查悬空和通行。重新编译前请同步 module_scenes.py。".into());
+    }
     plan.spatial = report;
     crate::mesh::finish(world, &mut plan)?;
     Ok(plan)

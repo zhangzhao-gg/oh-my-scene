@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 版本化工作簿、原场景、空间操作列表
- * [OUTPUT]: 高差笔刷、拓扑与入口验证结果和只读查询
+ * [OUTPUT]: 排除生成操作后的高差笔刷、拓扑与入口验证结果和只读查询
  * [POS]: 分阶段执行空间编辑，复用同一资源索引
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -23,6 +23,9 @@ fn word(b: &mut Vec<u8>, n: usize) {
 fn prefix(v: &Value, p: &str) -> bool {
     v["op"].as_str().is_some_and(|s| s.starts_with(p))
 }
+fn brush(v: &Value) -> bool {
+    prefix(v, "terrain.") && v["op"] != "terrain.generate"
+}
 pub fn spatial(v: &Value) -> bool {
     ["terrain.", "navmesh.", "navigation."]
         .iter()
@@ -38,7 +41,7 @@ fn snapshot(s: &Snapshot, data: Vec<u8>) -> Result<Snapshot> {
     })
 }
 pub fn prepare(world: &World, ops: &[Value], report: &mut Vec<Value>) -> Result<Option<Snapshot>> {
-    if !ops.iter().any(|v| prefix(v, "terrain.")) {
+    if !ops.iter().any(brush) {
         return Ok(None);
     }
     let bytes = terrain::apply(world, ops, report)?;

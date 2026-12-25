@@ -1,5 +1,5 @@
 /*
- * [INPUT]: 固定地形、原始分层和点或折线画笔
+ * [INPUT]: 生成操作后的固定地形、原始分层和点或折线画笔
  * [OUTPUT]: 可回读的高差和材质增量、命中点数
  * [POS]: 仅重新编码受影响的图层
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
@@ -140,7 +140,7 @@ pub fn apply(world: &World, ops: &[Value], report: &mut Vec<Value>) -> Result<Ve
         .map(|e| e.elevation.clone())
         .unwrap_or_default();
     original.resize(z.len(), 0.);
-    for op in ops.iter().filter(|v| prefix(v, "terrain.")) {
+    for op in ops.iter().filter(|v| brush(v)) {
         let b: Brush = serde_json::from_value(op.clone())?;
         ensure!(
             b.material.is_none() || b.op == "terrain.paint",

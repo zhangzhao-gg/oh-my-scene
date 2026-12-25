@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 临时 MOD 和独立工作目录
- * [OUTPUT]: 重复启动唤醒、工作簿、空间编辑及版本冲突回归
+ * [OUTPUT]: 重复启动唤醒、工作簿、地形生成、植被、跨文件撤销、空间编辑及版本冲突回归
  * [POS]: CLI 跨进程测试
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -272,4 +272,268 @@ fn draft_query_fork_and_append() {
     assert_eq!(result["matches"], 1);
     assert!(result["objects"][0]["original_id"].is_null());
     close(&result["objects"][0]["position"][2], 12.);
+}
+
+// ---- 地形码、自然层和跨文件撤销 ----
+#[test]
+fn terrain_code_round_trip_and_reserved_bits() {
+    let f = Fixture::new();
+    let raw = "0x0000000036c4d1958005795e00007e1c000031fe000024a1";
+    let r = f.invoke(&["terrain", "--code", raw], true);
+    assert_eq!(r["surface"]["extent"], json!([350., 350.]));
+    assert_eq!(r["settings"]["vegetation"], 54);
+    assert_eq!(r["settings"]["flora_seed"], 32284);
+    assert_eq!(r["settings"]["place_river"], true);
+    let edited = f.invoke(
+        &[
+            "terrain",
+            "--code",
+            raw,
+            "--set",
+            r#"{"disable_grass":true,"vegetation":0}"#,
+        ],
+        true,
+    );
+    assert_eq!(
+        edited["code"],
+        "0x000000043004d1958005795e00007e1c000031fe000024a1"
+    );
+    assert_eq!(edited["height_range"], r["height_range"]);
+    let reserved = "0x8000000836c4d1958015795e80007e1c000031fe800024a1";
+    let code = f.invoke(
+        &[
+            "terrain",
+            "--code",
+            reserved,
+            "--set",
+            r#"{"flora_seed":1,"shade_occluded":true}"#,
+        ],
+        true,
+    );
+    assert_eq!(
+        code["code"],
+        "0x8000000836c4d195c015795e80000001000031fe800024a1"
+    );
+    let plain = f.invoke(
+        &[
+            "terrain",
+            "--set",
+            r#"{"size_x":600,"size_y":600,"region_detail":1,"terrain_seed":31}"#,
+        ],
+        true,
+    );
+    assert_eq!(plain["surface"]["extent"], json!([600., 600.]));
+    assert_ne!(plain["height_range"], r["height_range"]);
+    for bad in [
+        r#"{"vegetation":128}"#,
+        r#"{"region_type":1}"#,
+        r#"{"disable_grass":1}"#,
+        r#"{"seed":1}"#,
+        r#"{"size_y":-1}"#,
+    ] {
+        f.invoke(&["terrain", "--set", bad], false);
+    }
+}
+fn undo_test(f: &Fixture) {
+    let plan = f.invoke(&["undo", "scn_test"], true);
+    f.invoke(
+        &[
+            "undo",
+            "scn_test",
+            "--apply",
+            plan["token"].as_str().unwrap(),
+        ],
+        true,
+    );
+}
+#[test]
+fn terrain_draft_apply_preserves_other_bytes_and_rejects_stale() {
+    let f = Fixture::new();
+    f.terrain(1.);
+    let path = f.0.path().join("scenes.txt");
+    let old = format!(
+        "\u{feff}{}\r\n# untouched\r\n",
+        fs::read_to_string(&path)
+            .unwrap()
+            .trim_end()
+            .replace(" none ", "\tnone  ")
+    );
+    fs::write(&path, &old).unwrap();
+    let initial = f.bytes();
+    let id = new_tab(&f, "草地");
+    let r = f.invoke(
+        &[
+            "terrain",
+            "--tab",
+            &id,
+            "--set",
+            r#"{"vegetation":61,"disable_grass":true}"#,
+        ],
+        true,
+    );
+    let save = f.invoke(
+        &[
+            "draft",
+            "save",
+            &id,
+            "--version",
+            "1",
+            "--request",
+            &r["request"].to_string(),
+        ],
+        true,
+    );
+    assert_eq!(save["sco_changed"], false);
+    assert_eq!(save["terrain_change"]["source"]["written"], false);
+    assert_eq!(fs::read_to_string(&path).unwrap(), old);
+    let tab = f.invoke(&["terrain", "--tab", &id], true);
+    assert_eq!(tab["code"], r["code"]);
+    assert_eq!(tab["version"], 2);
+    let path_html = f.0.path().join("tab.html");
+    let out = f.invoke(
+        &[
+            "terrain",
+            "--tab",
+            &id,
+            "--out",
+            path_html.to_str().unwrap(),
+        ],
+        true,
+    );
+    assert_eq!(out["preview"]["pending"], true);
+    let data = payload(&fs::read_to_string(path_html).unwrap());
+    assert_eq!(data["alternate"]["surface"]["generator"]["code"], r["code"]);
+    assert_eq!(data["surface"]["generator"]["settings"]["vegetation"], 0);
+    let next = f.invoke(
+        &["terrain", "--tab", &id, "--set", r#"{"flora_seed":14}"#],
+        true,
+    );
+    assert_eq!(next["settings"]["vegetation"], 61);
+    assert_eq!(next["request"]["ops"].as_array().unwrap().len(), 1);
+    let apply = f.invoke(&["draft", "apply", &id, "--version", "2"], true);
+    f.invoke(
+        &[
+            "draft",
+            "apply",
+            &id,
+            "--version",
+            "2",
+            "--apply",
+            apply["token"].as_str().unwrap(),
+        ],
+        true,
+    );
+    assert_eq!(f.bytes(), initial);
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        old.replace(
+            save["terrain_change"]["before"].as_str().unwrap(),
+            r["code"].as_str().unwrap()
+        )
+    );
+    f.invoke(
+        &[
+            "edit",
+            "scn_test",
+            "--request",
+            &next["request"].to_string(),
+        ],
+        false,
+    );
+    undo_test(&f);
+    assert_eq!(fs::read_to_string(&path).unwrap(), old);
+    assert_eq!(f.bytes(), initial);
+}
+#[test]
+fn terrain_and_sco_confirm_and_undo_together() {
+    let f = Fixture::new();
+    f.terrain(2.);
+    let path = f.0.path().join("scenes.txt");
+    let old = fs::read(&path).unwrap();
+    let sco = f.bytes();
+    let req = f.request(json!([
+      {"op":"terrain.flatten","center":[40,40],"radius":8,"height":9},
+      {"op":"terrain.generate","set":{"hill_height":40,"terrain_seed":92}},
+      {"op":"place","name":"spr_tree","at":{"xy":[40,40],"surface":"ground","anchor":"origin"}}
+    ]));
+    let plan = f.edit(&req);
+    assert_eq!(plan["sco_changed"], true);
+    close(&plan["changes"][0]["after"]["position"][2], 9.);
+    assert_eq!(plan["surface"]["generator"]["settings"]["terrain_seed"], 92);
+    f.invoke(
+        &["edit", "scn_test", "--request", &req, "--apply", "wrong"],
+        false,
+    );
+    assert_eq!(f.bytes(), sco);
+    assert_eq!(fs::read(&path).unwrap(), old);
+    f.apply(&req);
+    assert_ne!(f.bytes(), sco);
+    assert_ne!(fs::read(&path).unwrap(), old);
+    undo_test(&f);
+    assert_eq!(f.bytes(), sco);
+    assert_eq!(fs::read(&path).unwrap(), old);
+    f.reject(json!([{"op":"terrain.generate","set":{"size_x":380}}]));
+    f.reject(json!([{"op":"terrain.generate","set":{"region_detail":2}}]));
+    f.reject(json!([{"op":"terrain.generate","set":{"vegetation":40}},{"op":"terrain.generate","set":{"vegetation":1}}]));
+    f.declare(768);
+    f.reject(json!([{"op":"terrain.generate","set":{"vegetation":40}}]));
+}
+#[test]
+fn nature_uses_final_ground_and_independent_seeds() {
+    let f = Fixture::new();
+    f.terrain(0.);
+    let dir = f.0.path().join("Data");
+    fs::create_dir(&dir).unwrap();
+    let flags = |n: u64| (800u64 << 32) | n;
+    fs::write(
+        dir.join("flora_kinds.txt"),
+        format!(
+            "3\ngrass {} 1\n blade 0\npine {} 1\n pine_a 0\nsnow {} 1\n cold 0\n",
+            flags(0x180004),
+            flags(0x400004),
+            flags(0x400010)
+        ),
+    )
+    .unwrap();
+    let before = f.bytes();
+    let preview = |name: &str, settings: Value, paint: bool| {
+        let mut ops = json!([{"op":"terrain.generate","set":settings}]);
+        if paint {
+            ops.as_array_mut()
+                .unwrap()
+                .push(json!({"op":"terrain.paint","center":[40,40],"radius":60,"material":"path"}));
+        }
+        let path = f.0.path().join(format!("{name}.html"));
+        f.invoke(
+            &[
+                "view",
+                "scn_test",
+                "--request",
+                &f.request(ops),
+                "--out",
+                path.to_str().unwrap(),
+            ],
+            true,
+        );
+        payload(&fs::read_to_string(path).unwrap())
+    };
+    let a = preview("a", json!({"vegetation":100}), false);
+    let b = preview("b", json!({"vegetation":100,"disable_grass":true}), false);
+    let c = preview("c", json!({"vegetation":100,"flora_seed":17}), false);
+    let d = preview("d", json!({"vegetation":100}), true);
+    let n = &a["alternate"]["nature"];
+    assert_eq!(n["summary"]["source"], "mod/Data");
+    assert!(n["summary"]["grass"].as_u64().unwrap() > 0);
+    assert!(n["summary"]["tree"].as_u64().unwrap() > 0);
+    assert_eq!(a["nature"]["summary"]["tree"], 0);
+    assert!(n["batches"]["cold"].is_null());
+    assert_eq!(a["original"], a["proposed"]);
+    assert_eq!(b["alternate"]["nature"]["summary"]["grass"], 0);
+    assert_eq!(
+        n["batches"]["pine_a"],
+        b["alternate"]["nature"]["batches"]["pine_a"]
+    );
+    assert_ne!(n["batches"], c["alternate"]["nature"]["batches"]);
+    assert_eq!(d["alternate"]["nature"]["summary"]["total"], 0);
+    assert_eq!(f.bytes(), before);
 }

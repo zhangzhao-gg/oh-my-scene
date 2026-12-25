@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 内置提示词、桌面按钮及当前显示的原场景或预览方案
- * [OUTPUT]: 一致的提示词复制行为、current 的场景记录与统计
+ * [OUTPUT]: 一致的提示词复制行为、current 的场景记录、自然层估算与统计
  * [POS]: 复制内容与场景查询分开，不传递镜头、选点或模型贴图
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -11,7 +11,7 @@ export function visibleScene(data,pending){
   return {
     tab_id:data.tab?.id,version:data.tab?.version,draft:data.tab?.name,
     scene:data.name,title:data.title,revision:data.revision,pending,
-    count:rows.length,counts,nav_faces:data.faces.length,surface:data.surface,
+    count:rows.length,counts,nav_faces:data.faces.length,surface:data.surface,nature:data.nature?.summary,
     request:pending?data.request:null,
     objects:rows.map(row=>({...row,original_id:pending?data.originalIds[row.id]:row.id})),
   }

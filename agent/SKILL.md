@@ -1,6 +1,6 @@
 ---
 name: oh-my-scene
-description: 在本机查询和布置《骑马与砍杀：战团》MOD 的 SCO 场景。多标签和独立草稿、实时预览、地形笔刷、AI 寻路网格、入口连通、碰撞检查、场景创建和克隆。修改 BRF 模型和贴图使用 OpenBRF Studio。
+description: 在本机查询和布置《骑马与砍杀：战团》MOD 的 SCO 场景。多标签和独立草稿、实时预览、地形生成、自然植被估算、地形笔刷、AI 寻路网格、入口连通、碰撞检查、场景创建和克隆。修改 BRF 模型和贴图使用 OpenBRF Studio。
 ---
 
 # oh-my-scene
@@ -52,6 +52,15 @@ description: 在本机查询和布置《骑马与砍杀：战团》MOD 的 SCO �
 
 对象写法可加 `"anchor":"base"` 对齐模型底部或 `"anchor":"origin"` 对齐原点，offset 为额外竖直偏移。缺少模型尺寸时先检查本体和 MOD 的资源，不要盲目用原点绕过。
 
+## 地形生成和自然植被
+
+- 先用 `terrain SCENE` 或 `terrain --tab ID` 读 settings、实际范围 surface.extent 和 nature。单独用 `terrain --code HEX` 可核对从游戏复制的地形码，省略场景、标签和地形码会生成独立样例。可加 `--out 新图.html` 或桌面版的 PNG。指定 MOD 和本体以加载植被定义及模型。
+- 示例 `terrain --tab ID --set '{"vegetation":20,"disable_grass":false,"flora_seed":42}'`。把返回的 request 对象单独保存为 plan.json，核对版本并用 `draft save ID --version N --request @plan.json` 整份保存，不加 --append。没有 request 时没有要保存的新方案。restores_original 表示会清空这份草稿，先征求同意。
+- 每份草稿最多一个 `{"op":"terrain.generate","set":{"hill_height":35,"place_river":true}}`，也可传 code。先生成基础地形，再应用 SCO 修正和画笔。室内、任务随机场景或原涂层网格不兼容时停止。别删除旧地表来绕过检查。
+- region_type 为 2 草原、3 平原、4 雪地、5 沙漠，森林变体依次为 10 至 13。size_x/y 为 1 至 1023 米，region_detail 为 0 至 3，实际步长为 2 至 5 米。hill_height、valley_size、ruggedness、vegetation 为 0 至 127。terrain_seed、river_seed、flora_seed 为 0 至 2147483647。place_river、deep_water、disable_grass、shade_occluded 为布尔值。
+- 减少自然树木可降低 vegetation。预览中设为 0 仍可长草，另设 disable_grass 为 true 可关草。局部铺路用 terrain.paint。自然层来自 flora_kinds.txt，位置、数量是估算，不进入 SCO 或导航，不替代游戏验证。不要把估算实例当手工物件移动或删除。
+- 凡有 terrain.generate，明确告知会改变 scenes.txt 的目标地形码，检查 terrain_change 和 sco_changed。原有物体和寻路不会随山坡自动抬升。确认后才能应用。工具不写 Python，若作者使用模块系统，提示在下次编译前将 terrain_change.after 同步至对应 module_scenes.py 条目。
+
 ## 地形、寻路和通行
 
 - `oh-my-scene mesh SCENE` 或 `oh-my-scene mesh --tab ID` 查看统计、连通区和可用地表材质。加 `--full` 取 vertices、edges、faces、face_edges、tags，加 `--terrain` 取最终高程，按 y × 宽度 + x 排列。大数组重定向到临时文件后局部读取。
@@ -98,4 +107,4 @@ description: 在本机查询和布置《骑马与砍杀：战团》MOD 的 SCO �
 3. 仅当用户要求你代为写入且已确认这份具体草稿时，先运行 `draft apply ID --version N`，复核返回值后再加 `--apply TOKEN`。核对 applied 和 backup。不要直接写 SCO，不与游戏编辑器同时保存。撤销先运行 `undo SCENE`，经确认再加该次 `--apply TOKEN`。
 4. 创建空文件用 `create scn_new`，克隆用 `create scn_new --from SCENE`。先预览，得到明确授权后加 `--apply TOKEN`。只创建新 SCO，无法覆盖或通过 undo 删除。不会注册场景或改脚本。优先选择场景表已声明但缺少文件的目标，克隆时检查地形码。
 
-编辑只支持存在完整寻路段的 v4 SCO，未指定的地形或寻路段保留原字节。保留游戏本体与定义表。碰撞层和漫游避障只覆盖已解析的静态碰撞体。
+编辑只支持存在完整寻路段的 v4 SCO，未指定的地形或寻路段保留原字节。除显式地形码变更外保留场景声明。游戏本体和脚本只读。碰撞层和漫游避障只覆盖已解析的静态碰撞体。

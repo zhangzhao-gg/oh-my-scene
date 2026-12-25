@@ -1,5 +1,5 @@
 /*
- * [INPUT]: BRF 碰撞体、SCO 旋转基、BRF 模型、ground.js 地形与河面、camera.js 相机控制
+ * [INPUT]: 估算自然层、BRF 碰撞体、SCO 旋转基、BRF 模型、ground.js 地形与河面、camera.js 相机控制
  * [OUTPUT]: 只读实例、阴影、室内剖切、按层拾取、定位截图、视角恢复、资源释放与双版本地形和寻路
  * [POS]: 本地 Three.js 视口
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
@@ -27,6 +27,26 @@ function buildPart(g,textures) {
   const mat=new T.MeshStandardMaterial({map:map||null,color:map?0xffffff:0xafa99c,roughness:1,
     alphaTest:[0,.03125,.53,.98][g.cut],side:T.DoubleSide})
   return [b,mat]
+}
+// ---- 没有对应资源时，只画轮廓示意。自然层不参与拾取和漫游碰撞 ----
+function silhouettes(){
+  const part=(geo,color)=>[geo,new T.MeshLambertMaterial({color,side:T.DoubleSide})]
+  const z=geo=>geo.rotateX(Math.PI/2)
+  const blades=new T.BufferGeometry()
+  const points=[]
+  for(let i=0;i<7;i++){
+    const a=i*2.4,x=Math.cos(a)*.16,y=Math.sin(a)*.16
+    points.push(x-.04,y-.03,0,x+.04,y+.03,0,x*1.6,y*1.6,.22+.05*(i%4))
+  }
+  blades.setAttribute('position',new T.Float32BufferAttribute(points,3))
+  blades.computeVertexNormals()
+  return {
+    grass:[part(blades,0x818045)],
+    shrub:[part(new T.DodecahedronGeometry(.45).scale(1,1,.8).translate(0,0,.24),0x58653c)],
+    rock:[part(new T.DodecahedronGeometry(.6).scale(1,.75,.8),0x80796c)],
+    tree:[part(z(new T.CylinderGeometry(.09,.18,3,6)).translate(0,0,1.5),0x594231),
+      part(z(new T.ConeGeometry(1.6,5,8)).translate(0,0,4.2),0x354d32)]
+  }
 }
 function navigation(data) {
   const g=new T.BufferGeometry()
@@ -182,6 +202,32 @@ export function world(host,data,pick,onWalk) {
     mesh.castShadow=mesh.receiveShadow=material.isMeshStandardMaterial===true
     items.forEach((o,i)=>mesh.setMatrixAt(i,transform(o)))
     groups.add(mesh)
+    return mesh
+  }
+  const proxies=silhouettes()
+  const foliage=new Map()
+  // ---- 低阈值会让远处草丛的整张透明面片变黑，只调整估算层 ----
+  function plantMaterial(mat,kind){
+    if(!mat.map||kind==='rock'||mat.alphaTest>=.4)return mat
+    if(!foliage.has(mat)){
+      const copy=mat.clone()
+      copy.alphaTest=.4
+      foliage.set(mat,copy)
+    }
+    return foliage.get(mat)
+  }
+  const matrixForPlant=([x,y,z,yaw,size])=>new T.Matrix4().makeRotationZ(yaw)
+    .scale(new T.Vector3(size,size,size)).setPosition(x,y,z)
+  function plants(){
+    for(const [name,{kind,items,proxy}] of Object.entries(data.nature?.batches||{})){
+      const model=models.get(name)
+      const parts=!proxy&&model?.length?model:proxies[kind]
+      for(const [geo,mat] of parts){
+        const mesh=instances(geo,plantMaterial(mat,kind),items,matrixForPlant,kind)
+        mesh.castShadow=kind==='tree'
+        mesh.raycast=()=>{}
+      }
+    }
   }
   function markers(items,key,color,rise,radius){
     const at=o=>new T.Matrix4().makeTranslation(...o.position)
@@ -198,6 +244,7 @@ export function world(host,data,pick,onWalk) {
     ring.visible=false
     groups.children.forEach(obj=>obj.dispose())
     groups.clear()
+    plants()
     const buckets=new Map()
     for(const o of rows){
       const key=layer(o)+'/'+o.mesh
@@ -295,6 +342,7 @@ export function world(host,data,pick,onWalk) {
     view.destroy()
     physics.destroy()
     scene.traverse(o=>{o.geometry?.dispose();o.material?.dispose?.();if(o.isInstancedMesh)o.dispose()})
+    foliage.forEach(m=>m.dispose())
     textures.forEach(t=>t.dispose())
     renderer.dispose()
     renderer.forceContextLoss()

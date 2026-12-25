@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 本机 JSON、world.js、details.js 和可选的版本切换回调
- * [OUTPUT]: 原场景与草稿地形、寻路和对象对照、图层、定位、提示词复制与手动复制回退、截图取点上下文
+ * [OUTPUT]: 原场景与草稿地形、自然层、寻路和对象对照、图层、定位、提示词复制与手动复制回退、截图取点上下文
  * [POS]: 桌面与离线快照共用的只读视口，提供取点和当前帧
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -24,8 +24,8 @@ export function mount(data,onChange,saved){
   el('scene').textContent=data.title
   el('scene').title=data.name
   document.title=data.title+' · oh-my-scene'
-  const colors={ground:'#c39e69',water:'#62b5ed',entry:'#ffb65c',passage:'#ff7c96',flora:'#85cb8d',nav:'#5ac7c5',diff:'#51ffd1'}
-  const enabled=new Set(['prop','flora','item','ground','water'])
+  const colors={ground:'#c39e69',water:'#62b5ed',entry:'#ffb65c',passage:'#ff7c96',flora:'#85cb8d',grass:'#a4bb68',tree:'#619c76',shrub:'#8eb874',rock:'#b2a595',nav:'#5ac7c5',diff:'#51ffd1'}
+  const enabled=new Set(['prop','flora','item','ground','water','grass','tree','shrub','rock'])
   if(!data.ground&&!data.models[data.interior]?.length)enabled.add('nav')
   if(!data.ground&&!data.faces.length&&!data.models[data.interior]?.length)enabled.add('grid')
   if(data.mapOnly)for(const key of ['entry','passage'])enabled.add(key)
@@ -54,6 +54,7 @@ export function mount(data,onChange,saved){
   function layers(){
     el('layers').replaceChildren()
     const counts={grid:1,ground:+!!data.ground,water:+!!data.ground?.river,nav:data.faces.length,diff:highlights.length}
+    for(const k of ['grass','tree','shrub','rock'])counts[k]=data.nature?.summary?.[k]
     counts.collision=counts.avoid=rows.filter(o=>data.bodies?.[o.body]).length
     for(const o of rows)counts[layer(o)]=(counts[layer(o)]||0)+1
     for(const k of Object.keys(names)){

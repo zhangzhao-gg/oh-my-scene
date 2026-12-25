@@ -1,6 +1,6 @@
 /*
  * [INPUT]: assets 只读资源索引、World 资源目录、地表、原场景与可选变更计划
- * [OUTPUT]: 统一的桌面和离线三维数据、布置请求与来源、原始编号、碰撞体、地表与寻路双版本、室内标志、布局检查和缺失清单
+ * [OUTPUT]: 估算植被批次、统一的桌面和离线三维数据、布置请求与来源、原始编号、碰撞体、地表与寻路双版本、室内标志、布局检查和缺失清单
  * [POS]: 查看器数据打包、持久化标签、无本机路径的离线提示词、启动与定位截图读写
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -120,6 +120,45 @@ fn objects(world: &World, s: &Scene, c: Option<&Catalog>, lib: &mut Library) -> 
           "binding":world.project.binding(o),"conflict":world.project.conflict(o)})
     }).collect()
 }
+fn nature(
+    world: &World,
+    land: &crate::terrain::Landscape,
+    c: Option<&Catalog>,
+    lib: &mut Library,
+) -> Value {
+    let mut n =
+        crate::terrain::environment::Nature::sample(land, world.project, world.game.as_deref());
+    let mut missing = vec![];
+    let mut budget = 2_500_000usize;
+    let main_issues = std::mem::take(&mut lib.missing);
+    let mut simplified = vec![];
+    for (name, batch) in &mut n.batches {
+        if let Some(cat) = c {
+            let triangles = cat
+                .mesh_parts(name)
+                .iter()
+                .map(|&i| cat.meshes[i].record.triangles as usize)
+                .sum::<usize>();
+            let cost = triangles.saturating_mul(batch.items.len());
+            if cost > budget {
+                batch.proxy = true;
+                simplified.push(name);
+                continue;
+            }
+            budget -= cost;
+            lib.load(cat, name)
+        }
+        if lib.models.get(name).is_none_or(Vec::is_empty) {
+            missing.push(name)
+        }
+    }
+    lib.missing = main_issues;
+    if n.summary.get("total").is_some() {
+        n.summary["simplified_models"] = json!(simplified);
+        n.summary["missing_models"] = json!(missing);
+    }
+    json!(n)
+}
 pub fn snapshot(
     world: &World,
     plan: Option<&Plan>,
@@ -143,6 +182,9 @@ pub fn snapshot(
     let original = objects(world, &s.scene, c, &mut lib);
     let next = plan.map(|plan| Scene::parse(&plan.bytes)).transpose()?;
     let mut alternate = json!({});
+    let proposed = next
+        .as_ref()
+        .map(|scene| objects(world, scene, c, &mut lib));
     if let (Some(plan), Some(scene)) = (plan, &next) {
         let changed = |kind: &str| {
             plan.spatial
@@ -150,18 +192,27 @@ pub fn snapshot(
                 .any(|v| v["op"].as_str().is_some_and(|op| op.starts_with(kind)))
         };
         if changed("terrain.") {
-            let land = crate::terrain::Landscape::for_scene(&p.sites[&s.name], scene, world.level);
+            let land = crate::terrain::Landscape::for_scene(
+                plan.site.as_ref().unwrap_or(&p.sites[&s.name]),
+                scene,
+                world.level,
+            );
             alternate["ground"] = json!(pack_ground(&land, c, &mut lib));
             alternate["surface"] = land.summary();
+            if !map_only {
+                alternate["nature"] = nature(world, &land, c, &mut lib);
+            }
         }
         if changed("navmesh.") {
             alternate["vertices"] = json!(scene.vertices);
             alternate["faces"] = json!(scene.faces);
         }
     }
-    let proposed = next
-        .as_ref()
-        .map(|scene| objects(world, scene, c, &mut lib));
+    let natural = if map_only {
+        Value::Null
+    } else {
+        nature(world, &world.land, c, &mut lib)
+    };
     lib.missing.extend(world.issue.iter().cloned());
     ensure!(
         focus.is_none_or(|i| i < proposed.as_ref().unwrap_or(&original).len()),
@@ -171,7 +222,7 @@ pub fn snapshot(
     let data = json!({"name":s.name,"title":p.title(&s.name),"revision":s.revision,"original":original,"proposed":proposed,
         "request":plan.map(|x|&x.request),"insertedBy":plan.map(|x|&x.inserted_by),
         "removed":plan.map(|x|&x.removed),"added":plan.map(|x|&x.added),"originalIds":plan.map(|x|&x.original_ids),
-        "alternate":alternate,"spatial":plan.map(|p|&p.spatial),"ground":ground,"focus":focus,"vertices":s.scene.vertices,"faces":s.scene.faces,"bodies":lib.bodies,"models":lib.models,"textures":lib.textures,
+        "alternate":alternate,"nature":natural,"spatial":plan.map(|p|&p.spatial),"ground":ground,"focus":focus,"vertices":s.scene.vertices,"faces":s.scene.faces,"bodies":lib.bodies,"models":lib.models,"textures":lib.textures,
         "interior":interior,"indoors":p.sites[&s.name].flags&1!=0,
         "missing":lib.missing,"mapOnly":c.is_none(),"surface":surface,"review":plan.map(|p|&p.review)});
     Ok(data)
@@ -297,6 +348,7 @@ pub fn render(
     };
     Ok(
         json!({"file":file,"desktop":open,"tab":tab,"surface":if data["alternate"]["surface"].is_null(){&data["surface"]}else{&data["alternate"]["surface"]},"pending":plan.is_some(),
+        "nature":if data["alternate"]["nature"].is_null(){&data["nature"]["summary"]}else{&data["alternate"]["nature"]["summary"]},
         "models":data["models"].as_object().map_or(0, |m| m.len()),
         "textures":data["textures"].as_object().map_or(0, |m| m.len()),
         "missing":data["missing"],"objects":data[rows].as_array().map_or(0,Vec::len),"revision":world.src.revision}),

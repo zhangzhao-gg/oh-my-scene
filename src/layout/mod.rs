@@ -1,6 +1,6 @@
 /*
  * [INPUT]: assets 只读资源索引、项目、场景和可选的本体目录
- * [OUTPUT]: 复用目录索引的场景快照 World、本体和水位参数、对象模型、模型采样、落点与复核
+ * [OUTPUT]: 复用目录索引、支持草稿场景声明的场景快照 World、本体和水位参数、对象模型、模型采样、落点与复核
  * [POS]: 查询、预览与布置使用同一份只读坐标和 BRF 索引
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -56,15 +56,18 @@ impl<'a> World<'a> {
         }
     }
     pub fn with_source<'b>(&'b self, src: &'b Snapshot) -> World<'b> {
+        self.rebind(self.project, src)
+    }
+    pub fn rebind<'b>(&'b self, project: &'b Project, src: &'b Snapshot) -> World<'b> {
         World {
             src,
-            project: self.project,
+            project,
             game: self.game.clone(),
             level: self.level,
             catalog: self.catalog.clone(),
             issue: self.issue.clone(),
             surfaces: Default::default(),
-            land: Landscape::read(&self.project.sites[&src.name], src, self.level),
+            land: Landscape::read(&project.sites[&src.name], src, self.level),
         }
     }
     pub fn model<'b>(&'b self, o: &Object) -> Option<(&'b str, bool)> {

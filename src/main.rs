@@ -1,6 +1,6 @@
 /*
  * [INPUT]: agent/SKILL.md、只读资源索引、MOD 路径、CLI 参数、JSON 请求或请求文件
- * [OUTPUT]: 版本检查与确认更新、创建克隆、网格读写、场景检查、地表与模型多层查询、变更计划、确认写入、桌面窗口、PNG 截图、截图位置、标签、草稿与通用 Agent 说明
+ * [OUTPUT]: 地形生成、版本检查与确认更新、创建克隆、网格读写、场景检查、地表与模型多层查询、变更计划、确认写入、桌面窗口、PNG 截图、截图位置、标签、草稿与通用 Agent 说明
  * [POS]: 独立场景工具入口
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -51,6 +51,8 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Command {
+    /// 只读生成、解码或预览地形，省略场景时使用空白地图
+    Terrain(terrain::environment::Query),
     /// 不打开 MOD，检查版本或安装用户确认过的更新
     #[command(subcommand)]
     Update(crate::update::Update),
@@ -355,6 +357,9 @@ fn run(cli: Cli) -> Result<Value> {
     if let Command::Update(command) = &cli.cmd {
         return update::run(command);
     }
+    if let Command::Terrain(ref q) = cli.cmd {
+        return terrain::environment::run(&cli, q);
+    }
     if let Command::Mesh(ref q) = cli.cmd {
         return mesh::query(&cli, q);
     }
@@ -406,7 +411,7 @@ fn run(cli: Cli) -> Result<Value> {
             let s = p.load(&scene)?;
             let world = layout::World::read(&p, &s, cli.game.as_deref(), cli.water_level, true);
             let plan = plan(&world, &request)?;
-            let mut result = store::transaction(&p, &s, &plan.bytes, false, apply.as_deref())?;
+            let mut result = store::save(&p, &s, &plan, apply.as_deref())?;
             if open || out.is_some() {
                 result["preview"] =
                     preview::render(&world, Some(&plan), out.as_deref(), open, false, None, None)?;
@@ -421,7 +426,7 @@ fn run(cli: Cli) -> Result<Value> {
                     .is_some_and(|op| op.starts_with("terrain."))
             }) {
                 terrain::Landscape::for_scene(
-                    &p.sites[&s.name],
+                    plan.site.as_ref().unwrap_or(&p.sites[&s.name]),
                     &sco::Scene::parse(&plan.bytes)?,
                     cli.water_level,
                 )
@@ -433,7 +438,7 @@ fn run(cli: Cli) -> Result<Value> {
         }
         Command::Undo { scene, apply } => {
             let s = p.load(&scene)?;
-            store::transaction(&p, &s, &store::previous(&p, &s)?, true, apply.as_deref())
+            store::undo(&p, &s, apply.as_deref())
         }
         Command::View {
             scene,
@@ -462,7 +467,8 @@ fn run(cli: Cli) -> Result<Value> {
                 None,
             )
         }
-        Command::Mesh(_)
+        Command::Terrain(_)
+        | Command::Mesh(_)
         | Command::Tabs
         | Command::Draft { .. }
         | Command::Update(_)

@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 用户指定 MOD、编译表及 SceneObj
- * [OUTPUT]: 场景地名、地形码与声明水位、模型匹配状态和内容版本
+ * [OUTPUT]: 自然植被表与标记、场景地名、地形码与声明水位、模型匹配状态和内容版本
  * [POS]: 受限文件读取及名称解析
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -14,8 +14,10 @@ use std::{
     path::{Path, PathBuf},
 };
 
-#[derive(Serialize)]
+#[derive(Serialize, Clone)]
 pub struct Def {
+    #[serde(skip)]
+    pub flags: u64,
     pub kind: &'static str,
     pub name: String,
     pub index: u32,
@@ -23,7 +25,7 @@ pub struct Def {
     pub collision: String,
     pub hidden: bool,
 }
-#[derive(Serialize, Default)]
+#[derive(Serialize, Default, Clone)]
 pub struct Site {
     pub declared: bool,
     pub interior: String,
@@ -33,6 +35,7 @@ pub struct Site {
     #[serde(skip)]
     pub path: Option<PathBuf>,
 }
+#[derive(Clone, Default)]
 pub struct Project {
     pub root: PathBuf,
     pub sites: BTreeMap<String, Site>,
@@ -81,6 +84,7 @@ fn definitions(props: &str, flora: &str) -> Result<Vec<Def>> {
         ensure!(f.len() >= 5, "道具表截断");
         defs.push(Def {
             kind: "prop",
+            flags: 0,
             name: f[0].into(),
             index: defs.len() as u32,
             meshes: vec![f[3].into()],
@@ -135,6 +139,7 @@ fn definitions(props: &str, flora: &str) -> Result<Vec<Def>> {
             .collect();
         defs.push(Def {
             kind: "flora",
+            flags: f[1].parse()?,
             name: f[0].into(),
             index: i as u32,
             meshes,
@@ -235,6 +240,27 @@ impl Project {
             }
         }
         id.replace('_', " ")
+    }
+    pub fn natural_defs(&self, game: Option<&Path>) -> Result<(Vec<Def>, &'static str)> {
+        for (dir, label) in [
+            (
+                (!self.root.as_os_str().is_empty()).then(|| self.root.join("Data")),
+                "mod/Data",
+            ),
+            (Some(self.root.clone()), "mod"),
+            (game.map(|g| g.join("Data")), "game/Data"),
+        ] {
+            let Some(dir) = dir else { continue };
+            if dir.as_os_str().is_empty() || !dir.try_exists()? {
+                continue;
+            }
+            ensure!(dir.symlink_metadata()?.is_dir(), "Data 目录无效");
+            let text = table(&dir, "flora_kinds.txt")?;
+            if !text.trim().is_empty() {
+                return Ok((definitions("", &text)?, label));
+            }
+        }
+        anyhow::bail!("未找到 flora_kinds.txt")
     }
     pub fn open(root: &Path) -> Result<Self> {
         let root = root.canonicalize()?;

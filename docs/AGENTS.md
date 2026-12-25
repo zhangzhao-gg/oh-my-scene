@@ -1,7 +1,7 @@
 # docs/
 > L2 | 父级 [目录说明](../AGENTS.md)
 
-- [guide.md](guide.md) 下载安装、场景验收、并行保存测试、草稿、源码构建、查询示例、地形与安全写入边界。
+- [guide.md](guide.md) 下载安装、场景验收、并行保存测试、草稿、源码构建、查询示例、地形生成、植被估算与安全写入边界。
 - [README.en.md](README.en.md) 对应中文首页的英文快速上手、示例与下载信息。
 - [badges/](badges/AGENTS.md) 两种语言共用的版本、桌面平台、Agent 接口与技术栈徽章。
 - [images/](images/AGENTS.md) 同机位案例和实际工作簿的查看器截图。
