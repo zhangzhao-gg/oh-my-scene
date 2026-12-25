@@ -1,5 +1,5 @@
 /*
- * [INPUT]: 用户工作目录、带版本号的同场景多份请求
+ * [INPUT]: store 跨平台锁文件、用户工作目录、带版本号的同场景多份请求
  * [OUTPUT]: 原子工作簿、稳定标签 ID、按内容保存的历史请求
  * [POS]: 所有 Agent 和桌面之间唯一的草稿状态
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
@@ -61,12 +61,7 @@ pub fn base() -> Result<PathBuf> {
     Ok(dir)
 }
 pub fn lock(name: &str) -> Result<fs::File> {
-    let path = base()?.join(name);
-    let file = fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(path)?;
-    Ok(file)
+    store::open_lock(&base()?.join(name))
 }
 fn now() -> u64 {
     SystemTime::now()
@@ -86,7 +81,7 @@ pub fn read() -> Result<Book> {
 }
 fn update<T>(f: impl FnOnce(&mut Book) -> Result<T>) -> Result<T> {
     let guard = lock("tabs.lock")?;
-    guard.lock()?;
+    guard.lock().context("草稿工作簿加锁失败")?;
     let path = base()?.join("tabs.json");
     let mut book = load(&path)?;
     let result = f(&mut book)?;

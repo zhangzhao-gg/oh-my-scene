@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="https://openbrfstudio.okethan.com/oh-my-scene/en/#download"><img src="badges/preview.svg" alt="Preview v0.1.1"></a>
+  <a href="https://openbrfstudio.okethan.com/oh-my-scene/en/#download"><img src="badges/preview.svg" alt="Preview v0.1.2"></a>
   <a href="https://openbrfstudio.okethan.com/oh-my-scene/en/#download"><img src="badges/platforms.svg" alt="Windows · macOS"></a>
   <a href="../agent/SKILL.md"><img src="badges/agent.svg" alt="Agent · CLI · JSON"></a>
   <a href="guide.md#构建与安装"><img src="badges/stack.svg" alt="Rust · Tauri 2 · Three.js"></a>

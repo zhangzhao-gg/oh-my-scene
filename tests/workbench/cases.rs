@@ -1,10 +1,34 @@
 /*
  * [INPUT]: 临时 MOD 和独立工作目录
- * [OUTPUT]: 工作簿、空间编辑及版本冲突回归
+ * [OUTPUT]: 重复启动唤醒、工作簿、空间编辑及版本冲突回归
  * [POS]: CLI 跨进程测试
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 use super::*;
+// ---- 模拟已打开的窗口，双击入口应通知它，并保留原锁文件。 ----
+#[cfg(feature = "desktop")]
+#[test]
+fn second_launch_wakes_existing_window() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("desktop.lock");
+    fs::write(&path, b"existing").unwrap();
+    let owner = fs::File::options()
+        .read(true)
+        .write(true)
+        .open(&path)
+        .unwrap();
+    owner.try_lock().unwrap();
+    let result = Command::new(env!("CARGO_BIN_EXE_oh-my-scene"))
+        .env("OH_MY_SCENE_HOME", dir.path())
+        .env("OPENBRF_NO_UPDATE_CHECK", "1")
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{result:?}");
+    assert_eq!(fs::read(dir.path().join("raise")).unwrap(), b"open");
+    drop(owner);
+    assert_eq!(fs::read(path).unwrap(), b"existing");
+}
+
 fn new_tab(f: &Fixture, name: &str) -> String {
     f.invoke(&["draft", "new", "scn_test", "--name", name], true)["id"]
         .as_str()

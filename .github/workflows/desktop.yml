@@ -1,6 +1,6 @@
 # [INPUT]: 当前发布提交、前端和 Rust 锁文件
 # [OUTPUT]: Windows x64可执行文件及来源校验信息
-# [POS]: 官网打包前的原生编译与命令行验证
+# [POS]: 官网打包前的原生编译、命令行与桌面唤醒验证
 # [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 name: Desktop binaries
 on:
@@ -27,7 +27,7 @@ jobs:
       - name: Build
         run: |
           npm ci
-          cargo build --locked --release --features custom-protocol
+          cargo test --locked --release --features custom-protocol --test cli workbench::
       - name: Verify
         run: |
           set -eo pipefail
@@ -46,6 +46,35 @@ jobs:
           "output/$exe" update install --help
           echo "$GITHUB_SHA" > output/commit.txt
           (cd output && sha256sum "$exe" > SHA256SUMS)
+      - name: Launch desktop and verify the WebView responds to a second launch
+        shell: pwsh
+        timeout-minutes: 2
+        run: |
+          $env:OPENBRF_NO_UPDATE_CHECK = '1'
+          $env:OH_MY_SCENE_HOME = Join-Path $env:RUNNER_TEMP 'MB tools/scene'
+          $exe = (Resolve-Path 'output/oh-my-scene.exe').Path
+          $window = Start-Process $exe -PassThru -NoNewWindow
+          try {
+            $limit = (Get-Date).AddSeconds(45)
+            do {
+              Start-Sleep -Milliseconds 300
+              $window.Refresh()
+              if ($window.HasExited) { throw "Desktop exited: $($window.ExitCode)" }
+              if ((Get-Date) -gt $limit) { throw 'No desktop window' }
+            } until ($window.MainWindowTitle -eq 'oh-my-scene')
+            $next = Start-Process $exe -PassThru -NoNewWindow
+            if (!$next.WaitForExit(10000) -or $next.ExitCode -ne 0) { throw 'Second launch failed' }
+            $signal = Join-Path $env:OH_MY_SCENE_HOME 'raise'
+            $limit = (Get-Date).AddSeconds(15)
+            while (Test-Path $signal) {
+              if ((Get-Date) -gt $limit) { throw 'Workspace did not consume wake signal' }
+              Start-Sleep -Milliseconds 250
+            }
+            if ($window.HasExited) { throw 'Desktop closed unexpectedly' }
+            Write-Host 'Desktop window and workspace wake OK'
+          } finally {
+            if (!$window.HasExited) { $window.Kill($true) }
+          }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: scene-windows-2022

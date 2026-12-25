@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 新旧备份目录、只读快照、目标字节、可选的计划令牌
- * [OUTPUT]: 创建与克隆、差异摘要或原子替换后的状态与备份路径
+ * [OUTPUT]: 跨平台锁文件句柄、创建与克隆、差异摘要或原子替换后的状态与备份路径
  * [POS]: 唯一 SCO 写入口，撤销也需预览和确认
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -51,6 +51,17 @@ pub fn temp(path: &Path, data: &[u8]) -> Result<NamedTempFile> {
     file.as_file().sync_all()?;
     Ok(file)
 }
+// ---- Windows 无法锁定仅追加的句柄。打开时保留内容，锁随句柄释放。 ----
+pub fn open_lock(path: &Path) -> Result<fs::File> {
+    fs::File::options()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(path)
+        .with_context(|| format!("无法打开锁文件 {}", path.display()))
+}
+
 fn lock(p: &Project) -> Result<fs::File> {
     let dir = history(p);
     if !dir.try_exists()? {
@@ -61,11 +72,12 @@ fn lock(p: &Project) -> Result<fs::File> {
     if file.try_exists()? {
         regular(&file)?;
     }
-    let f = fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(file)?;
-    f.try_lock().context("另一个场景写入尚未完成")?;
+    let f = open_lock(&file)?;
+    match f.try_lock() {
+        Ok(()) => (),
+        Err(fs::TryLockError::WouldBlock) => anyhow::bail!("另一个场景写入尚未完成"),
+        Err(fs::TryLockError::Error(e)) => return Err(e).context("场景写入加锁失败"),
+    }
     Ok(f)
 }
 fn commit(p: &Project, s: &Snapshot, data: &[u8], undo: bool) -> Result<PathBuf> {

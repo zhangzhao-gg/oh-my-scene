@@ -1,5 +1,5 @@
 /*
- * [INPUT]: CLI 私有管道或用户选择的 MOD、共用的场景快照与 Tauri 2
+ * [INPUT]: 工作簿目录的桌面实例锁、CLI 私有管道或用户选择的 MOD、共用的场景快照与 Tauri 2
  * [OUTPUT]: 启动时只读检查版本、本机应用窗口、场景检索、工作簿预览、确认应用、通用 Agent 提示词、当前窗口摘要与 PNG 文件
  * [POS]: 单窗口桌面，只有已展示的草稿可经本机确认进入事务
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
@@ -61,12 +61,20 @@ fn signal() -> Result<()> {
     store::temp(&path, b"open")?.persist(path)?;
     Ok(())
 }
-pub fn wake() -> Result<()> {
+fn desktop_instance() -> Result<Option<std::fs::File>> {
     let guard = draft::lock("desktop.lock")?;
     match guard.try_lock() {
-        Err(std::fs::TryLockError::WouldBlock) => return signal(),
-        Err(e) => return Err(e.into()),
-        Ok(()) => drop(guard),
+        Ok(()) => Ok(Some(guard)),
+        Err(std::fs::TryLockError::WouldBlock) => {
+            signal()?;
+            Ok(None)
+        }
+        Err(std::fs::TryLockError::Error(e)) => Err(e).context("桌面窗口加锁失败"),
+    }
+}
+pub fn wake() -> Result<()> {
+    if desktop_instance()?.is_none() {
+        return Ok(());
     }
     let mut command = Command::new(env::current_exe()?.canonicalize()?);
     #[cfg(unix)]
@@ -374,15 +382,10 @@ fn launch(
     capture: Option<PathBuf>,
 ) -> Result<()> {
     let _instance = if capture.is_none() {
-        let file = draft::lock("desktop.lock")?;
-        match file.try_lock() {
-            Ok(()) => Some(file),
-            Err(std::fs::TryLockError::WouldBlock) => {
-                signal()?;
-                return Ok(());
-            }
-            Err(e) => return Err(e.into()),
-        }
+        let Some(file) = desktop_instance()? else {
+            return Ok(());
+        };
+        Some(file)
     } else {
         None
     };
