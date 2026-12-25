@@ -8,7 +8,7 @@ Ask your agent to place buildings, reshape the terrain, edit the navigation mesh
 
 ## From a bridge to a castle town
 
-This Ishin no Arashi map started with a wooden bridge and three spawns. **Codex took about 30 minutes** to add a shopping street, a dock and a hilltop castle. The bridge and all three spawns stayed in place.
+This map in Gekokujo: Ishin no Arashi started with a wooden bridge and three spawns. **Codex took about 30 minutes** to add a shopping street, a dock and a hilltop castle. The bridge and all three spawns stayed in place.
 
 | Before | After |
 | :---: | :---: |
