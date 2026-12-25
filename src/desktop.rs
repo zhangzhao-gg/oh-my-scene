@@ -1,6 +1,6 @@
 /*
  * [INPUT]: CLI 私有管道或用户选择的 MOD、共用的场景快照与 Tauri 2
- * [OUTPUT]: 本机应用窗口、场景检索、工作簿预览、确认应用、通用 Agent 提示词、当前窗口摘要与 PNG 文件
+ * [OUTPUT]: 启动时只读检查版本、本机应用窗口、场景检索、工作簿预览、确认应用、通用 Agent 提示词、当前窗口摘要与 PNG 文件
  * [POS]: 单窗口桌面，只有已展示的草稿可经本机确认进入事务
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -388,6 +388,7 @@ fn launch(
     };
     let mut ctx = tauri::generate_context!();
     let exporting = capture.is_some();
+    let _update_guard = crate::update::desktop(exporting)?;
     if exporting {
         let window = &mut ctx.config_mut().app.windows[0];
         window.visible = false;

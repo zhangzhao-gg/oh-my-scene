@@ -6,6 +6,7 @@
 - [draft/](draft/AGENTS.md) 多标签工作簿、版本化草稿、确认应用和命令行。
 - `desktop.rs` 本机 Tauri 窗口、只读目录选择、独立进程组接收快照，`agent_info` 提供通用提示词，`visible_scene` 同步正在查看的场景，截图独立保存，通过草稿版本与确认令牌受控应用。
 - [session/](session/AGENTS.md) 桌面发布实际显示的场景，CLI 用 `current` 按焦点读取活跃窗口。
+- [update/](update/AGENTS.md) 启动检查、签名验证、确认与分平台安装，不读取项目。
 - `main.rs` 地形覆盖检查、单点与批量地形和模型查询，计划与可选的同次预览，JSON 输出，与桌面共享 agent/SKILL.md。
 - `project.rs` 限定 MOD 路径，解析本地地名、地形码、水位、道具和植被的编号关系。
 - `sco.rs` 有界解码入口、对象、寻路和地表，提供三角面高度，保留原始记录、边和图层。

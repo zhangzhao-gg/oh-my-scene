@@ -1,6 +1,6 @@
 /*
  * [INPUT]: agent/SKILL.md、只读资源索引、MOD 路径、CLI 参数、JSON 请求或请求文件
- * [OUTPUT]: 创建克隆、网格读写、场景检查、地表与模型多层查询、变更计划、确认写入、桌面窗口、PNG 截图、截图位置、标签、草稿与通用 Agent 说明
+ * [OUTPUT]: 版本检查与确认更新、创建克隆、网格读写、场景检查、地表与模型多层查询、变更计划、确认写入、桌面窗口、PNG 截图、截图位置、标签、草稿与通用 Agent 说明
  * [POS]: 独立场景工具入口
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -17,6 +17,7 @@ mod sco;
 mod session;
 mod store;
 mod terrain;
+mod update;
 
 use anyhow::{Context, Result, ensure};
 use clap::{Args, Parser, Subcommand};
@@ -50,6 +51,9 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Command {
+    /// 不打开 MOD，检查版本或安装用户确认过的更新
+    #[command(subcommand)]
+    Update(crate::update::Update),
     /// 创建空 v4 SCO 或克隆已有场景，不覆盖，不修改场景声明
     Create {
         scene: String,
@@ -348,6 +352,9 @@ fn catalog(p: &Project, query: &Option<String>) -> Value {
     json!(items.collect::<Vec<_>>())
 }
 fn run(cli: Cli) -> Result<Value> {
+    if let Command::Update(command) = &cli.cmd {
+        return update::run(command);
+    }
     if let Command::Mesh(ref q) = cli.cmd {
         return mesh::query(&cli, q);
     }
@@ -458,6 +465,7 @@ fn run(cli: Cli) -> Result<Value> {
         Command::Mesh(_)
         | Command::Tabs
         | Command::Draft { .. }
+        | Command::Update(_)
         | Command::Skill
         | Command::Browse
         | Command::Current { .. }

@@ -44,3 +44,7 @@ Three parallel saves took 0.52 seconds on an Apple M4. [See what we measured.](h
 Windows requires WebView2. Keep the DLLs with the executable. The Windows build is cross-compiled and untested on Windows hardware. The Mac build is locally signed without Apple notarization. Editing requires a v4 SCO with a complete navigation section. Test routes in game.
 
 [Checksums](https://openbrfstudio.okethan.com/downloads/oh-my-scene/SHA256SUMS.txt) · [Build instructions in Chinese](guide.md#构建与安装) · [Agent reference in Chinese](../agent/SKILL.md) · [Report an issue](https://github.com/zhangzhao-gg/oh-my-scene/issues)
+
+## Updates
+
+Starting with v0.1.1, the desktop app checks for updates at startup. The agent runs `oh-my-scene update check` once per session, reports both versions and the changes, and waits for your approval each time. Save and quit before installing. If you use an older release, copy the latest agent prompt from the website to check for updates. Set `OPENBRF_NO_UPDATE_CHECK=1` to skip the desktop check.

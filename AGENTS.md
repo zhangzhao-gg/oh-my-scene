@@ -47,3 +47,7 @@ npm run build
 2026-12-24 Tauri 桌面和 CLI 共用 Agent 说明，支持截图定位、当前窗口查询、只读漫游及受控写入。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
+
+## 版本更新
+
+2026-12-25 新增 [src/update/](src/update/AGENTS.md)。桌面启动异步检查，Agent 先检查后征得同意。官网签名清单、Cargo 版本、安装包和变更说明一起核对。两款程序独立构建，修改更新模块时核对另一仓库同名目录。
