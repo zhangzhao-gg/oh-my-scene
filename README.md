@@ -1,47 +1,90 @@
-# <img src="icons/icon.png" width="34" height="34" align="center" alt=""> oh-my-scene
+<h1 align="center"><img src="icons/icon.svg" width="38" alt="" align="absmiddle"> oh-my-scene</h1>
 
-**用 AI 编辑《骑马与砍杀：战团》的场景。**
+<p align="center">
+  <strong>用 AI 编辑《骑马与砍杀：战团》的场景</strong><br>
+  告诉 Agent 在哪儿修路、建房、设出生点。<br>
+  在桌面上漫游、对比原场景和草稿，满意后再写入 MOD。
+</p>
 
-让 AI 改地形、建房、铺寻路网格、设出生点。你在桌面上看草稿，满意后再写入 MOD。
+<p align="center">
+  <a href="https://openbrfstudio.okethan.com/oh-my-scene/#download"><img src="docs/badges/preview.svg" alt="预览版 v0.1.1"></a>
+  <a href="https://openbrfstudio.okethan.com/oh-my-scene/#download"><img src="docs/badges/platforms.svg" alt="Windows · macOS"></a>
+  <a href="agent/SKILL.md"><img src="docs/badges/agent.svg" alt="Agent · CLI · JSON"></a>
+  <a href="docs/guide.md#构建与安装"><img src="docs/badges/stack.svg" alt="Rust · Tauri 2 · Three.js"></a>
+</p>
 
-[**下载试用**](https://openbrfstudio.okethan.com/oh-my-scene/#download) · [实景对比](https://openbrfstudio.okethan.com/oh-my-scene/#compare) · [提示词](https://openbrfstudio.okethan.com/oh-my-scene/prompt.txt) · [手册](docs/guide.md) · [English](docs/README.en.md)
+<p align="center">
+  <a href="https://openbrfstudio.okethan.com/oh-my-scene/">官网</a> ·
+  <a href="https://openbrfstudio.okethan.com/oh-my-scene/#download"><strong>下载</strong></a> ·
+  <a href="https://openbrfstudio.okethan.com/oh-my-scene/#compare">实景对比</a> ·
+  <a href="https://openbrfstudio.okethan.com/oh-my-scene/prompt.txt">Agent 提示词</a> ·
+  <a href="docs/guide.md">使用手册</a> ·
+  <a href="docs/README.en.md">English</a>
+</p>
+
+[![oh-my-scene 桌面窗口，三个草稿标签，当前显示木桥上的寻路网格](docs/images/drafts.webp)](docs/images/drafts.webp)
+
+<p align="center"><sub>《下克上：维新之岚》 · 同一座桥，三个草稿标签。当前正在检查过桥路线。</sub></p>
 
 ## 从一座桥到一座城
 
-《下克上：维新之岚》的这张地图原来只有一座木桥和三个出生点。**Codex 用了约 30 分钟**，在桥头建了商街，湖边修了码头，山上建了城。原来的桥和出生点都保留了。
+这张地图原来只有一座木桥和三个出生点。Codex 用了约 **30 分钟**，在桥头建了商街，湖边修了码头，山上建了城。原来的桥和出生点都保留了。
 
-| 布景前 | 布景后 |
+| 原场景 | AI 布景后 |
 | :---: | :---: |
-| [![从南街看木桥](docs/images/street-before.webp)](https://openbrfstudio.okethan.com/oh-my-scene/#compare) | [![从同一位置看商街和山城](docs/images/street-after.webp)](https://openbrfstudio.okethan.com/oh-my-scene/#compare) |
-| [![原来的山坡、道路和湖泊](docs/images/town-before.webp)](https://openbrfstudio.okethan.com/oh-my-scene/#compare) | [![全城鸟瞰，138 处建筑和 4 座城门](docs/images/town-after.webp)](https://openbrfstudio.okethan.com/oh-my-scene/#compare) |
+| [![从南街望向木桥](docs/images/street-before.webp)](docs/images/street-before.webp) | [![同一视角下的商街和山城](docs/images/street-after.webp)](docs/images/street-after.webp) |
+| [![俯瞰原来的道路、山坡和湖泊](docs/images/town-before.webp)](docs/images/town-before.webp) | [![俯瞰新增的街区、城门和湖港](docs/images/town-after.webp)](docs/images/town-after.webp) |
 
-这次共建了 138 处建筑和 4 座城门。[拖动分界线，看四个角度的变化 →](https://openbrfstudio.okethan.com/oh-my-scene/#compare)
+这次布景共新增 **138 处建筑、4 座城门**。[拖动分界线，从四个角度看变化 →](https://openbrfstudio.okethan.com/oh-my-scene/#compare)
 
-## 第一次使用
+## 第一次布景
 
-下载 [Windows x64](https://openbrfstudio.okethan.com/downloads/oh-my-scene/oh-my-scene-windows-x64.zip) 或 [macOS Apple 芯片版](https://openbrfstudio.okethan.com/downloads/oh-my-scene/oh-my-scene-macos-arm64.zip)。准备好你的 MOD 和能在本机运行命令的 AI 助手，例如 Codex。[安装说明与版本限制](docs/guide.md#下载与安装)
+准备好战团 MOD 和能在本机执行命令的 AI 助手，例如 Codex。应用不内置 AI 模型，也不需要安装 OpenBRF Studio。
 
-1. **打开场景**。解压后启动 oh-my-scene，点「打开 MOD」，选择包含 `module.ini` 的文件夹，再选一张地图。
-2. **把要求发给 AI**。点「复制 Agent 提示词」，粘贴给 Codex，再发一句你想改什么。比如下面这句。
+1. **打开场景**　点击「打开 MOD」，选择包含 `module.ini` 的目录，按地名或场景 ID 找到地图。
+2. **告诉 Agent 要改什么**　点击「复制 Agent 提示词」，粘贴给助手，再发一句具体要求。
 
-   ```text
-   在桥头两侧各摆四间店铺，挑两家摆摊。给骑兵留出过桥的路。先存成草稿给我看。
-   ```
+   > 在桥头两侧各摆四间店铺，挑两家摆摊。给骑兵留出过桥的路。先存成草稿给我看。
 
-3. **看效果**。点「漫游」走一圈。想改哪里，点中它，点「截图」，把原图发给 AI。满意后点「应用草稿」并确认，程序会先备份，再写入场景。
+3. **检查草稿**　在同一视角切换「原场景」和「草稿」，或点「漫游」走一圈。要挪动某个摊位，点中它，点「截图」，把原始 PNG 发给 Agent。它能从图里读出选点。
+4. **应用修改**　点「应用草稿」，核对目标和版本后确认。程序先备份原文件，再写入 MOD 的 `SceneObj`。实际通行和脚本行为还需进游戏验证。
 
-## 检查更新
+## 可以让 Agent 做什么
 
-从 v0.1.1 起，桌面启动时在后台检查新版。Agent 每次会话先运行 `oh-my-scene update check`，无需打开 MOD。发现新版时先告诉你版本和变化。你同意并退出应用后，Agent 才能用本次返回的 `confirmation_token` 运行 `oh-my-scene update install --confirm TOKEN`。确认只用一次。如果版本、说明或安装包有变化，就要重新确认。
+| 任务 | 可以直接这样说 |
+| --- | --- |
+| 改地形、刷地表 | 把北坡抬高五米，削平山顶。从山脚到城门，把草地刷成土路。 |
+| 布置街景 | 沿河摆一排民居，桥头留一块空地做集市。 |
+| 设入口和出生点 | 在南门内加一个出生点，朝向木桥，保留原有编号。 |
+| 调整寻路网格 | 把主街的网格铺到桥对岸，标出不连通的位置。 |
 
-更新只处理官网安装的程序。macOS 与 Windows 在原位置旁保留备份，不改草稿或场景。设置 `OPENBRF_NO_UPDATE_CHECK=1` 可跳过桌面启动检查。旧版没有更新命令时，复制官网最新提示词给 Agent 查版本。
+**同一张地图可以同时做几套方案。** 给每个 Agent 一份独立草稿。保存后，对应标签会自动刷新。退出应用后可以从「草稿与历史」重新打开。应用其中一份后，其他草稿仍保留，需要根据新场景重新核对。不同草稿不会自动合并。
 
-## 一个 Agent，一份草稿
+[查看三份草稿并行保存的实测结果](docs/guide.md#并行保存测试) · [查看支持的 SCO 版本与写入范围](docs/guide.md#写入边界)
 
-多个 Agent 可以同时改同一张地图。每份草稿占一个标签，Agent 保存后就能看到变化。关掉窗口不会丢失草稿。
+## 下载与更新
 
-[![三个草稿标签，当前显示桥面的寻路网格](docs/images/drafts.webp)](https://openbrfstudio.okethan.com/oh-my-scene/#agents)
+| 系统 | 安装包 | 运行要求 |
+| --- | --- | --- |
+| Windows | [x64 ZIP](https://openbrfstudio.okethan.com/downloads/oh-my-scene/oh-my-scene-windows-x64.zip) | 解压后打开 `oh-my-scene.exe`，需要 WebView2。 |
+| macOS | [Apple 芯片 ZIP](https://openbrfstudio.okethan.com/downloads/oh-my-scene/oh-my-scene-macos-arm64.zip) | 将应用移到「应用程序」。本地签名，未经 Apple 公证。 |
 
-草稿不会自动合并。应用一份后，其他方案需要重新核对。[实测同时保存 3 份草稿用时 0.52 秒。](docs/guide.md#并行保存测试)
+桌面界面为简体中文，预览需要 WebGL 2。安装包不含游戏和 MOD 资源。[校验下载文件](https://openbrfstudio.okethan.com/downloads/oh-my-scene/SHA256SUMS.txt)
 
-[Agent 命令](agent/SKILL.md) · [从源码构建](docs/guide.md#构建与安装) · [反馈问题](https://github.com/zhangzhao-gg/oh-my-scene/issues) · 反馈 QQ 1730239726
+启动时自动检查新版。Agent 会先说明版本和变化，等你同意、保存并退出后再更新。安装时保留旧版备份。[更新说明](docs/guide.md#更新应用)
+
+## 给 Agent 和开发者
+
+命令行和桌面共用一个程序。将程序加入 PATH 后，可以在 MOD 根目录运行以下只读命令。
+
+```sh
+oh-my-scene current
+oh-my-scene tabs
+oh-my-scene list bridge
+```
+
+前两条命令返回当前窗口和全部草稿标签，第三条按关键词查找场景。多个 Agent 同时工作时，各自按草稿 ID 保存，避免跟着窗口焦点切换目标。
+
+[Agent 完整用法](agent/SKILL.md) · [命令示例](docs/guide.md#在-mod-根目录试用) · [从源码构建](docs/guide.md#构建与安装) · [协作与测试](AGENTS.md)
+
+**反馈问题**　请在 [GitHub Issues](https://github.com/zhangzhao-gg/oh-my-scene/issues) 附上系统、应用版本、复现步骤和截图，或联系 QQ 1730239726。请先遮住个人路径，无需上传整个 MOD。

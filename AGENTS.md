@@ -6,7 +6,7 @@
 
 - [.github/](.github/AGENTS.md) Windows 原生构建与发布前版本校验。
 
-- [docs/](docs/AGENTS.md) 中英文入口共用的实景对比、桌面草稿和详细使用手册。
+- [docs/](docs/AGENTS.md) 中英文首页、版本徽章、实景对比图、桌面截图与使用手册。
 - [src/](src/AGENTS.md) 解析场景、只读资源和地形，提供 CLI、草稿、寻路、预览、备份与撤销。
 - [viewer/](viewer/AGENTS.md) 桌面窗口与离线 HTML 共用的视口。只有桌面端可以确认应用草稿。
 - [agent/](agent/AGENTS.md) 命令行与两个复制入口内嵌的唯一 Agent 说明。
@@ -37,6 +37,8 @@ npm run build
 ```
 
 ## 变更记录
+
+2026-12-25 中英文首页共用 docs/badges 中的本地徽章与 docs/images 中的场景实图。
 
 2026-12-25 通过 GitHub Actions 为官网构建和校验 Windows x64 单文件程序。
 
