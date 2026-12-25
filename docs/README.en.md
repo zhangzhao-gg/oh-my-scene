@@ -41,7 +41,7 @@ Three parallel saves took 0.52 seconds on an Apple M4. [See what we measured.](h
 
 ## Preview notes
 
-Windows requires WebView2. Keep the DLLs with the executable. The Windows build is cross-compiled and untested on Windows hardware. The Mac build is locally signed without Apple notarization. Editing requires a v4 SCO with a complete navigation section. Test routes in game.
+Windows requires WebView2. Extract and open oh-my-scene.exe. The CLI was tested on a Windows runner. Desktop testing is pending. The Mac build is locally signed without Apple notarization. Editing requires a v4 SCO with a complete navigation section. Test routes in game.
 
 [Checksums](https://openbrfstudio.okethan.com/downloads/oh-my-scene/SHA256SUMS.txt) · [Build instructions in Chinese](guide.md#构建与安装) · [Agent reference in Chinese](../agent/SKILL.md) · [Report an issue](https://github.com/zhangzhao-gg/oh-my-scene/issues)
 

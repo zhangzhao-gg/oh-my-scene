@@ -6,9 +6,9 @@
 
 ## 下载与安装
 
-[0.1.0 预览版](https://openbrfstudio.okethan.com/oh-my-scene/#download) · [SHA-256 校验值](https://openbrfstudio.okethan.com/downloads/oh-my-scene/SHA256SUMS.txt)
+[0.1.1 预览版](https://openbrfstudio.okethan.com/oh-my-scene/#download) · [SHA-256 校验值](https://openbrfstudio.okethan.com/downloads/oh-my-scene/SHA256SUMS.txt)
 
-- **Windows x64**　完整解压，保留两个 DLL，双击 `oh-my-scene.exe`。需要 WebView2。此包由其他平台交叉编译，尚未在 Windows 实机验证。
+- **Windows x64**　解压后双击 `oh-my-scene.exe`。需要 WebView2，已在 Windows 构建环境验证命令行，桌面交互待实机验证。
 - **macOS Apple 芯片**　解压后将 `oh-my-scene.app` 移到「应用程序」。已在 Apple 芯片 Mac 验证，使用本地签名，未经 Apple 公证。
 
 请自备游戏、MOD 和能运行本机命令的 AI 助手。查看器需支持 WebGL 2。写入范围见下文[写入边界](#写入边界)，实际通行和脚本效果请在游戏内确认。
