@@ -4,6 +4,8 @@
 
 ## 仓库地图
 
+- [.github/](.github/AGENTS.md) Windows 原生构建与发布前版本校验。
+
 - [docs/](docs/AGENTS.md) 中英文入口共用的实景对比、桌面草稿和详细使用手册。
 - [src/](src/AGENTS.md) 解析场景、只读资源和地形，提供 CLI、草稿、寻路、预览、备份与撤销。
 - [viewer/](viewer/AGENTS.md) 桌面窗口与离线 HTML 共用的视口。只有桌面端可以确认应用草稿。
@@ -35,6 +37,8 @@ npm run build
 ```
 
 ## 变更记录
+
+2026-12-25 通过 GitHub Actions 为官网构建和校验 Windows x64 单文件程序。
 
 2026-12-25 首页改为实景对比和三步上手，安装说明与保存测试收录于手册。
 

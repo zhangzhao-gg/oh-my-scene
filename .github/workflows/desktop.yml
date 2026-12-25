@@ -1,0 +1,54 @@
+# [INPUT]: 当前发布提交、前端和 Rust 锁文件
+# [OUTPUT]: Windows x64可执行文件及来源校验信息
+# [POS]: 官网打包前的原生编译与命令行验证
+# [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
+name: Desktop binaries
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    env:
+      GIT_CONFIG_COUNT: '1'
+      GIT_CONFIG_KEY_0: core.autocrlf
+      GIT_CONFIG_VALUE_0: 'false'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build
+        run: |
+          npm ci
+          cargo build --locked --release --features custom-protocol
+      - name: Verify
+        run: |
+          set -eo pipefail
+          mkdir output
+          exe=oh-my-scene.exe
+          cp "target/release/$exe" output/
+          node --input-type=module - "output/$exe" <<'JS'
+          import assert from 'node:assert/strict'
+          import { readFileSync } from 'node:fs'
+          import { execFileSync } from 'node:child_process'
+          const run = flag => execFileSync(process.argv[2], [flag], { encoding: 'utf8' })
+          const version = JSON.parse(readFileSync('package.json', 'utf8')).version
+          assert.equal(run('--version').trim(), 'oh-my-scene ' + version)
+          assert.equal(run('skill'), readFileSync('agent/SKILL.md', 'utf8'))
+          JS
+          "output/$exe" update install --help
+          echo "$GITHUB_SHA" > output/commit.txt
+          (cd output && sha256sum "$exe" > SHA256SUMS)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: scene-windows-2022
+          path: output/
+          if-no-files-found: error
+          retention-days: 7
