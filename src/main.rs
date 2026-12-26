@@ -1,6 +1,6 @@
 /*
  * [INPUT]: agent/SKILL.md、只读资源索引、MOD 路径、CLI 参数、JSON 请求或请求文件
- * [OUTPUT]: 地形生成、版本检查与确认更新、创建克隆、网格读写、场景检查、地表与模型多层查询、变更计划、确认写入、桌面窗口、PNG 截图、截图位置、标签、草稿与通用 Agent 说明
+ * [OUTPUT]: 地形生成、版本检查与确认更新、创建克隆、网格读写、含仅预览标志的场景检查、地表与模型多层查询、变更计划、确认写入、桌面窗口、PNG 截图、截图位置、标签、草稿与通用 Agent 说明
  * [POS]: 独立场景工具入口
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -243,7 +243,7 @@ fn inspect_source(
 }
 fn check(p: &Project, full: bool, level: Option<f32>) -> Value {
     let mut kinds = std::collections::BTreeMap::new();
-    let (mut ready, mut wet) = (0, 0);
+    let (mut ready, mut wet, mut preview_only) = (0, 0, 0);
     let mut issues = vec![];
     let mut objects = 0;
     let mut ok = 0;
@@ -267,7 +267,11 @@ fn check(p: &Project, full: bool, level: Option<f32>) -> Value {
                         ready += 1;
                         wet += usize::from(t.z.iter().any(|&v| v < t.plane));
                     } else {
-                        issues.push(json!({"scene":name,"reason":land.reason}));
+                        let visible = land.preview_only();
+                        preview_only += usize::from(visible);
+                        issues.push(
+                            json!({"scene":name,"reason":land.reason,"preview_only":visible}),
+                        );
                     }
                 }
             }
@@ -276,8 +280,7 @@ fn check(p: &Project, full: bool, level: Option<f32>) -> Value {
     }
     let mut out = json!({"parsed":ok,"objects":objects,"errors":errors});
     if full {
-        out["surface"] =
-            json!({"sources":kinds,"available":ready,"with_water":wet,"issues":issues});
+        out["surface"] = json!({"sources":kinds,"available":ready,"preview_only":preview_only,"with_water":wet,"issues":issues});
     }
     out
 }

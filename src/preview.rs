@@ -1,5 +1,5 @@
 /*
- * [INPUT]: assets 只读资源索引、World 资源目录、地表、原场景与可选变更计划
+ * [INPUT]: assets 只读资源索引、World 资源目录、可显示的地形含仅预览网格、原场景与可选变更计划
  * [OUTPUT]: 估算植被批次、统一的桌面和离线三维数据、布置请求与来源、原始编号、碰撞体、地表与寻路双版本、室内标志、布局检查和缺失清单
  * [POS]: 查看器数据打包、持久化标签、无本机路径的离线提示词、启动与定位截图读写
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
@@ -178,7 +178,7 @@ pub fn snapshot(
     {
         lib.load(cat, interior)
     }
-    let ground = pack_ground(&world.land, c, &mut lib);
+    let ground = pack_ground(&world.land, &s.scene, c, &mut lib);
     let original = objects(world, &s.scene, c, &mut lib);
     let next = plan.map(|plan| Scene::parse(&plan.bytes)).transpose()?;
     let mut alternate = json!({});
@@ -197,7 +197,7 @@ pub fn snapshot(
                 scene,
                 world.level,
             );
-            alternate["ground"] = json!(pack_ground(&land, c, &mut lib));
+            alternate["ground"] = json!(pack_ground(&land, scene, c, &mut lib));
             alternate["surface"] = land.summary();
             if !map_only {
                 alternate["nature"] = nature(world, &land, c, &mut lib);
@@ -404,10 +404,12 @@ fn surface_map(lib: &mut Library, c: &Catalog, mat: &str, slot: usize) -> Option
 }
 fn pack_ground(
     land: &crate::terrain::Landscape,
+    scene: &Scene,
     c: Option<&Catalog>,
     lib: &mut Library,
 ) -> Option<Value> {
-    let t = land.mesh.as_ref()?;
+    let preview = land.preview_mesh(scene);
+    let t = land.mesh.as_ref().or(preview.as_ref())?;
     let (w, h, step) = t.extent();
     let types = c.map(specs).unwrap_or_default();
     let layers = t

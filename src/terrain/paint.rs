@@ -1,5 +1,5 @@
 /*
- * [INPUT]: 基础材质的权重、SCO 命名涂层与最终高程
+ * [INPUT]: 基础网格与权重、按原点逐行对齐的 SCO 命名涂层与最终高程
  * [OUTPUT]: 每个顶点的混合权重、涂层编号表、每格三角形方向
  * [POS]: 探针与视图共用的地表分类
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
@@ -32,7 +32,7 @@ impl Layer {
         }
     }
 }
-pub(super) fn blend(base: &Base, edits: Option<&Edits>) -> Vec<Layer> {
+pub(super) fn blend(base: &Base, grid: Grid, edits: Option<&Edits>) -> Vec<Layer> {
     let size = base.z.len();
     let mut layers = KINDS
         .iter()
@@ -47,13 +47,14 @@ pub(super) fn blend(base: &Base, edits: Option<&Edits>) -> Vec<Layer> {
         }
         layers[base.layers[0]].weights[i] = (remaining * 255.).round() as u8;
     }
+    let src_width = edits.map_or(grid.w, |e| e.size[0]);
     for (name, values) in edits.into_iter().flat_map(|e| &e.layers) {
         if !layers.iter().any(|l| l.name == *name) {
             layers.push(Layer::new(name, size));
         }
         for layer in &mut layers {
             let value = if layer.name == *name { 255u32 } else { 0 };
-            for (out, &alpha) in layer.weights.iter_mut().zip(values) {
+            for (out, &alpha) in super::overlap(&mut layer.weights, grid.w, values, src_width) {
                 let a = u32::from(alpha);
                 *out = ((value * a + u32::from(*out) * (255 - a) + 127) / 255) as u8;
             }

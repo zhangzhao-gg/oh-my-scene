@@ -1,6 +1,6 @@
 /*
  * [INPUT]: world 的取点结果、Rust 场景元信息和检查列表
- * [OUTPUT]: 展示估算植被与地形参数、单点、碰撞图层、按类汇总的检查、可定位的明细和截图提示
+ * [OUTPUT]: 展示地形可信度、仅供预览区域的 XY、估算植被与地形参数、碰撞图层和场景检查
  * [POS]: 只读面板，不参与场景数据修改
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -58,7 +58,10 @@ export function detail(o,t,data,source){
   for(const [id,height] of t.nav_face_z.slice(0,3))row(node,'寻路面 #'+id,meter(height))
   if(t.nav_face_z.length>3)append(node,'p','共 '+t.nav_face_z.length+' 层，可用 probe 查询全部寻路面。')
   if(t.slope_deg!=null)row(node,'坡度',t.slope_deg.toFixed(1)+'°')
-  row(node,o.id!=null?'原点 XYZ':'位置 XYZ',o.position.map(decimal).join('  /  '))
+  if(o.preview_only){
+    row(node,'位置 XY',o.xy.map(decimal).join('  /  '))
+    append(node,'p','地形仅供预览。这里的高度未经确认，截图只记录平面位置。')
+  }else row(node,o.id!=null?'原点 XYZ':'位置 XYZ',o.position.map(decimal).join('  /  '))
   if(o.hit)row(node,'点击位置',o.hit.map(v=>v.toFixed(3)).join('  /  '))
   if(binding[o.binding])append(node,'p',binding[o.binding])
   if(o.mesh){
@@ -93,18 +96,25 @@ export function report(data,rows,pending,locate){
   const findingsCount=new Set(review?.findings.filter(f=>f.code!=='on_nav').map(f=>f.id)).size
   const count=pending?data.removed.length+data.originalIds.filter(i=>i==null).length+(data.spatial||[]).filter(r=>r.op!=='navigation.validate').length:0
   const check=el('check')
-  check.classList.toggle('notice-dot',!!review?.findings.length)
-  const text=findingsCount?findingsCount+' 个对象需留意':pending?count+' 处改动 · 检查':'场景信息'
+  const t=data.surface
+  check.classList.toggle('notice-dot',!!review?.findings.length||!!t.preview_only)
+  const label=t.preview_only?'地形仅供预览':'场景信息'
+  const text=findingsCount?findingsCount+' 个对象需留意':pending?count+' 处改动 · 检查':label
   check.querySelector('span').textContent=text
   check.setAttribute('aria-label',text)
   el('stats').textContent=pending?'草稿 · 尚未写入':'原场景 · 只读'
   findings(review,locate)
   const node=el('summary')
-  const t=data.surface
   node.replaceChildren()
   row(node,'场景',data.name)
   row(node,'对象',rows.length)
   row(node,'寻路面',data.faces.length)
+  if(t.preview_only){
+    row(node,'地形','仅供预览')
+    row(node,'场景文件网格',t.sco_grid.join(' × '))
+    row(node,'地形码网格',t.grid.join(' × '))
+    append(node,'p','两个网格尺寸不同。按原坐标显示重叠部分的高差和涂色，其他区域保留基础地形。自动贴地和地形笔刷已停用。请核对 scenes.txt 与对应的 .sco 文件。')
+  }
   if(pending){
     const ops=data.spatial||[]
     const terrain=ops.filter(v=>v.op.startsWith('terrain.')&&v.op!=='terrain.generate')
@@ -143,7 +153,7 @@ export function report(data,rows,pending,locate){
     }
     row(node,water(t),meter(t.water_plane_z))
     if(t.declared_water_z!=null)row(node,'场景表水位',meter(t.declared_water_z))
-  }else append(node,'p',t.reason)
+  }else if(!t.preview_only)append(node,'p',t.reason)
   const matches=rows.filter(o=>o.binding==='by_name').length
   const unresolved=rows.filter(o=>['missing','ambiguous'].includes(o.binding)).length
   if(matches)row(node,'按名称匹配',matches)

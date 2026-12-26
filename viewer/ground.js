@@ -1,6 +1,6 @@
 /*
  * [INPUT]: Rust 输出的地形三角网、材质权重与估算河面
- * [OUTPUT]: terrain、makeWater 和含法线与 XY 的 profile
+ * [OUTPUT]: terrain、makeWater、分层采样 profile 与供面板和截图共用的 reviewPoint
  * [POS]: 离线地形与水面绘制，拾取沿用同一三角网
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -95,9 +95,14 @@ function dominant(mesh,hit) {
   }
   return material
 }
+// ---- 兼容预览保留平面位置，不把估算的高度当作 Agent 落点 ----
+export function reviewPoint(point,info){
+  if(!info.preview_only||!['ground','water'].includes(point?.kind))return point
+  return {kind:point.kind,xy:point.position.slice(0,2),preview_only:true}
+}
 export function profile([x,y,z],ground,nav,info) {
   const ray=new T.Raycaster(new T.Vector3(x,y,100001),new T.Vector3(0,0,-1))
-  const bed=ground&&ray.intersectObject(ground,false)[0]
+  const bed=ground&&!info.preview_only?ray.intersectObject(ground,false)[0]:null
   const navHits=ray.intersectObject(nav,false)
   const faces=new Map(navHits.map(h=>[nav.userData.faceIds[h.faceIndex],h.point.z]))
   const nav_face_z=Array.from(faces).sort((a,b)=>a[1]-b[1])
@@ -105,7 +110,7 @@ export function profile([x,y,z],ground,nav,info) {
   const ground_z=bed?.point.z??null
   const water_depth=bed?Math.max(0,info.water_plane_z-ground_z):null
   const water_z=water_depth>0?info.water_plane_z:null
-  return {xy:[x,y],normal:bed?.face.normal.toArray()??null,ground_z,nav_z,nav_face_z,water_z,water_depth,water_source:info.water_source,
+  return {xy:[x,y],preview_only:info.preview_only,normal:bed?.face.normal.toArray()??null,ground_z,nav_z,nav_face_z,water_z,water_depth,water_source:info.water_source,
     water_plane_z:info.water_plane_z,material:bed?dominant(ground,bed):null,
     slope_deg:bed?T.MathUtils.radToDeg(Math.acos(T.MathUtils.clamp(bed.face.normal.z,-1,1))):null}
 }

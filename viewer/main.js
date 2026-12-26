@@ -1,10 +1,11 @@
 /*
- * [INPUT]: 本机 JSON、world.js、details.js 和可选的版本切换回调
+ * [INPUT]: 本机 JSON、world.js、ground.js 的取点边界、details.js 和可选的版本切换回调
  * [OUTPUT]: 原场景与草稿地形、自然层、寻路和对象对照、图层、定位、提示词复制与手动复制回退、截图取点上下文
  * [POS]: 桌面与离线快照共用的只读视口，提供取点和当前帧
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 import {world,layer} from './world.js'
+import {reviewPoint} from './ground.js'
 import {el,names,title,detail,report} from './details.js'
 // ---- 剪贴板被系统禁用时保留同一份可选文本 ----
 export async function copyText(text,done){
@@ -86,7 +87,7 @@ export function mount(data,onChange,saved){
     }
     viewport.select(o,focus)
     panel(o?'info':null)
-    if(o)detail(selected,pointInfo,data,source(selected))
+    if(o)detail(reviewPoint(selected,data.surface),pointInfo,data,source(selected))
   }
   function options(id,items,label){
     const node=el(id)
@@ -117,7 +118,7 @@ export function mount(data,onChange,saved){
   }
   // ---- 仅为已有的静态表面提供可直接带回请求的落点 ----
   function placement(o){
-    if(!o||(data.mapOnly&&o.id!=null))return null
+    if(!o||o.preview_only||(data.mapOnly&&o.id!=null))return null
     const [x,y,z]=o.hit||o.position
     const xy=[x,y]
     if(o.kind==='ground')return pointInfo.water_z==null?xy:{xy,surface:'ground'}
@@ -138,9 +139,10 @@ export function mount(data,onChange,saved){
     return {op_index,point_index}
   }
   function context(){
+    const selection=reviewPoint(selected,data.surface)
     return {camera:viewport?.snapshot(),scene:data.name,title:data.title,revision:data.revision,pending,tab_id:data.tab?.id,version:data.tab?.version,draft:data.tab?.name,
-      source:source(selected),
-      selection:selected??null,at:placement(selected),terrain:pointInfo??null,water_level:data.surface.water_plane_z,water_source:data.surface.water_source}
+      source:source(selected),preview_only:data.surface.preview_only,
+      selection:selection??null,at:placement(selection),terrain:pointInfo??null,water_level:data.surface.water_plane_z,water_source:data.surface.water_source}
   }
   const hint=el('hint').textContent
   function onWalk(active){
@@ -177,7 +179,8 @@ export function mount(data,onChange,saved){
     show(!!data.proposed&&(saved?.version!==data.tab?.version||saved?.pending!==false))
     viewport.restore(saved?.camera)
     if(!saved&&data.focus!=null)select(rows[data.focus])
-    if(data.mapOnly)notify('简图模式 · 模型以标记显示')
+    if(data.surface.preview_only)notify('地形网格尺寸不一致，地面仅供预览')
+    else if(data.mapOnly)notify('简图模式 · 模型以标记显示')
     else if(!data.ground&&!data.models[data.interior]?.length)notify('未还原地形，可在场景信息中查看原因')
   }
   start()

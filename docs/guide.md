@@ -6,9 +6,9 @@
 
 ## 下载与安装
 
-[0.1.2 预览版](https://openbrfstudio.okethan.com/oh-my-scene/#download) · [SHA-256 校验值](https://openbrfstudio.okethan.com/downloads/oh-my-scene/SHA256SUMS.txt)
+[0.1.3 预览版](https://openbrfstudio.okethan.com/oh-my-scene/#download) · [SHA-256 校验值](https://openbrfstudio.okethan.com/downloads/oh-my-scene/SHA256SUMS.txt)
 
-- **Windows x64**　解压后双击 `oh-my-scene.exe`。需要 WebView2。旧版若报 `lock acquisition failed due to I/O error`，请把 0.1.2 解压到新目录再启动。保留原有草稿和锁文件即可。
+- **Windows x64**　解压后双击 `oh-my-scene.exe`。需要 WebView2。旧版若报 `lock acquisition failed due to I/O error`，请把新版解压到新目录再启动。保留原有草稿和锁文件即可。
 - **macOS Apple 芯片**　解压后将 `oh-my-scene.app` 移到「应用程序」。已在 Apple 芯片 Mac 验证，使用本地签名，未经 Apple 公证。
 
 请自备游戏、MOD 和能运行本机命令的 AI 助手。查看器需支持 WebGL 2。写入范围见下文[写入边界](#写入边界)，实际通行和脚本效果请在游戏内确认。
@@ -112,7 +112,11 @@ oh-my-scene locate bridge.png
 
 ## 高度和水面从哪里来
 
-地形码提供基础起伏和河床，SCO 保存局部高度增量、地表笔刷和寻路面。工具在 Rust 中生成固定地形并叠加手工改动，给查看器和命令行输出同一份三角网。地表材质、三角面切分、静态植被与光照属于工具的近似预览。室内、随机地形、未声明场景和网格尺寸不符时不给出虚构的地面高度，仍可查询已知模型或寻路面。
+地形码提供基础起伏和河床，SCO 保存局部高度增量、地表笔刷和寻路面。网格尺寸一致时，查看器和命令行共用同一份地形。地表材质、三角面切分、静态植被与光照为近似预览。室内、随机地形和未声明场景不推算地面高度，仍可查询已知模型或寻路面。
+
+**看到「地形仅供预览」时**，点开提示可查看两套网格尺寸。固定室外场景的地形码有效、SCO 网格至少有两行两列时，工具按原坐标叠加重叠区域的高差和涂色，其余位置显示基础地形。不会改写文件。请核对同一版 MOD 的 `scenes.txt` 和 `SceneObj/场景名.sco`，实际效果以游戏为准。
+
+此时 `inspect` 返回 `surface.preview_only=true` 和 `surface.available=false`。`check --terrain` 在 `surface.preview_only` 统计可预览的冲突数量，仍在 `issues` 列出原因。用 `view` 查看，地面和水面的截图取点仅保留 XY。`probe` 不提供估算高度，禁止基于估算执行自动贴地、地形笔刷或寻路重建。
 
 | 高度 | 用法 |
 | --- | --- |
@@ -126,7 +130,7 @@ oh-my-scene locate bridge.png
 
 ## 地形生成与自然植被
 
-开发版可以直接试地形码，也可以在固定室外场景上改一部分参数。以下命令在 MOD 根目录执行。需要本体资源时加全局参数 `--game "本体目录"`。
+可以直接试地形码，也可以在固定室外场景上改一部分参数。以下命令在 MOD 根目录执行。需要本体资源时加全局参数 `--game "本体目录"`。
 
 ```sh
 oh-my-scene terrain --set '{"size_x":600,"size_y":600,"region_detail":1,"hill_height":35,"place_river":true,"vegetation":80}' --out hills.html

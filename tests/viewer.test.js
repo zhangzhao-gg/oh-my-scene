@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 合成四顶点高度、两层寻路面、桌面 Agent 入口和离线查看器的地形函数
- * [OUTPUT]: 三角形切向、材质、河岸、导航高度、提示词、自然层摘要和场景查询回归断言
+ * [OUTPUT]: 三角形切向、材质、河岸、导航高度、仅预览选点隔离、提示词、自然层摘要和场景查询回归断言
  * [POS]: Node 无窗口验证，不读取本机游戏数据
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -8,7 +8,7 @@ import {bindPrompt,visibleScene} from '../viewer/desktop/agent.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
-import {terrain,makeWater,profile} from '../viewer/ground.js'
+import {terrain,makeWater,profile,reviewPoint} from '../viewer/ground.js'
 
 const bytes=values=>Buffer.from(values).toString('base64')
 const surface={water_plane_z:.25,water_source:'override'}
@@ -52,6 +52,24 @@ test('没有地形时不推断水面，保留多层导航面号与最近高度',
   assert.equal(a.normal,null)
   assert.deepEqual(a.nav_face_z,[[4,2],[11,5]])
   assert.equal(a.nav_z,5)
+})
+
+test('网格尺寸不同时保留选点 XY 和真实寻路面，不暴露估算的高度与落点',()=>{
+  const info={preview_only:true,available:false}
+  const a=profile([.2,.1,4],bed(1),nav(),info)
+  for(const key of ['ground_z','water_z','water_depth','material','normal','slope_deg'])assert.equal(a[key],null)
+  assert.equal(a.preview_only,true)
+  assert.equal(a.nav_z,5)
+  for(const kind of ['ground','water']){
+    const point={kind,position:[.2,.1,99]}
+    assert.deepEqual(reviewPoint(point,info),{kind,xy:[.2,.1],preview_only:true})
+    assert.equal(reviewPoint(point,surface),point)
+  }
+  for(const kind of ['surface','prop','entry']){
+    const point={kind,position:[.2,.1,5]}
+    assert.equal(reviewPoint(point,info),point)
+  }
+  assert.equal(reviewPoint(null,info),null)
 })
 
 test('两个入口的提示词完全一致，不随点击的对象而变化',()=>{

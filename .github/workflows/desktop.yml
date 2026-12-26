@@ -1,6 +1,6 @@
 # [INPUT]: 当前发布提交、前端和 Rust 锁文件
 # [OUTPUT]: Windows x64可执行文件及来源校验信息
-# [POS]: 官网打包前的原生编译、命令行与桌面唤醒验证
+# [POS]: 官网打包前的原生编译、异尺寸地形预览、命令行与桌面唤醒验证
 # [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 name: Desktop binaries
 on:
@@ -27,7 +27,7 @@ jobs:
       - name: Build
         run: |
           npm ci
-          cargo test --locked --release --features custom-protocol --test cli workbench::
+          cargo test --locked --release --features custom-protocol --test cli -- workbench:: mismatched_grids_render_by_xy_without_granting_editable_ground
       - name: Verify
         run: |
           set -eo pipefail

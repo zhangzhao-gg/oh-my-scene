@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="https://openbrfstudio.okethan.com/oh-my-scene/en/#download"><img src="badges/preview.svg" alt="Preview v0.1.2"></a>
+  <a href="https://openbrfstudio.okethan.com/oh-my-scene/en/#download"><img src="badges/preview.svg" alt="Preview v0.1.3"></a>
   <a href="https://openbrfstudio.okethan.com/oh-my-scene/en/#download"><img src="badges/platforms.svg" alt="Windows · macOS"></a>
   <a href="../agent/SKILL.md"><img src="badges/agent.svg" alt="Agent · CLI · JSON"></a>
   <a href="guide.md#构建与安装"><img src="badges/stack.svg" alt="Rust · Tauri 2 · Three.js"></a>
@@ -53,7 +53,7 @@ You need a Warband mod and an AI agent that can run local commands, such as Code
 
 | Task | Example request |
 | --- | --- |
-| Generate terrain and preview vegetation (development build) | Keep the bridge and roads, thin out the trees, and show me a second draft without grass. |
+| Generate terrain and preview vegetation | Keep the bridge and roads, thin out the trees, and show me a second draft without grass. |
 | Shape and paint terrain | Raise the north slope five meters and flatten the top. Paint a dirt road from the foot of the hill to the gate. |
 | Place props | Line the riverbank with houses. Leave space for a market near the bridge. |
 | Set entry points | Add a spawn inside the south gate facing the bridge. Keep existing entry numbers. |
@@ -61,7 +61,7 @@ You need a Warband mod and an AI agent that can run local commands, such as Code
 
 **Several agents can work on the same scene.** Give each one its own draft. Its tab updates on save. Reopen saved drafts from 草稿与历史 (Drafts and history) after quitting. Applying one draft keeps the others intact. Review them against the new base scene before applying them. Drafts never merge automatically.
 
-[Concurrent save benchmark](guide.md#并行保存测试) · [SCO versions and editing limits](guide.md#写入边界) (Chinese)
+[Concurrent save benchmark](guide.md#并行保存测试) · [Preview-only terrain](guide.md#高度和水面从哪里来) · [SCO versions and editing limits](guide.md#写入边界) (Chinese)
 
 ## Downloads and updates
 

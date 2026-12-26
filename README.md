@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="https://openbrfstudio.okethan.com/oh-my-scene/#download"><img src="docs/badges/preview.svg" alt="预览版 v0.1.2"></a>
+  <a href="https://openbrfstudio.okethan.com/oh-my-scene/#download"><img src="docs/badges/preview.svg" alt="预览版 v0.1.3"></a>
   <a href="https://openbrfstudio.okethan.com/oh-my-scene/#download"><img src="docs/badges/platforms.svg" alt="Windows · macOS"></a>
   <a href="agent/SKILL.md"><img src="docs/badges/agent.svg" alt="Agent · CLI · JSON"></a>
   <a href="docs/guide.md#构建与安装"><img src="docs/badges/stack.svg" alt="Rust · Tauri 2 · Three.js"></a>
@@ -53,7 +53,7 @@
 
 | 任务 | 可以直接这样说 |
 | --- | --- |
-| [生成地形与预览自然植被](docs/guide.md#地形生成与自然植被)（开发版） | 保留木桥和道路，少长点树，草留下。再做一份不长草的草稿给我对比。 |
+| [生成地形与预览自然植被](docs/guide.md#地形生成与自然植被) | 保留木桥和道路，少长点树，草留下。再做一份不长草的草稿给我对比。 |
 | 改地形、刷地表 | 把北坡抬高五米，削平山顶。从山脚到城门，把草地刷成土路。 |
 | 布置街景 | 沿河摆一排民居，桥头留一块空地做集市。 |
 | 设入口和出生点 | 在南门内加一个出生点，朝向木桥，保留原有编号。 |
@@ -61,7 +61,7 @@
 
 **同一张地图可以同时做几套方案。** 给每个 Agent 一份独立草稿。保存后，对应标签会自动刷新。退出应用后可以从「草稿与历史」重新打开。应用其中一份后，其他草稿仍保留，需要根据新场景重新核对。不同草稿不会自动合并。
 
-[查看三份草稿并行保存的实测结果](docs/guide.md#并行保存测试) · [查看支持的 SCO 版本与写入范围](docs/guide.md#写入边界)
+[查看三份草稿并行保存的实测结果](docs/guide.md#并行保存测试) · [地形仅供预览是什么意思](docs/guide.md#高度和水面从哪里来) · [查看支持的 SCO 版本与写入范围](docs/guide.md#写入边界)
 
 ## 下载与更新
 

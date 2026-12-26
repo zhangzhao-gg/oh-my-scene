@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 独立临时 MOD、合成 SCO 与双层 BRF 及实际可执行文件
- * [OUTPUT]: 草稿、网格、场景读写、地形与水位、批量落点、编号、快照定位、旧备份撤销与来源断言
+ * [OUTPUT]: 草稿、网格、场景读写、地形与水位、异尺寸预览与写入隔离、批量落点、快照定位和撤销断言
  * [POS]: 隔离测试，不触碰游戏目录
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -281,27 +281,32 @@ fn backup_corruption_blocks_undo() {
     assert_eq!(current, f.bytes());
 }
 
-// ---- 41×41 的平地，中心下挖一米，两个非连续的卵石顶点 ----
+// ---- 在 (20,20) 改高度，叠加两个非连续的卵石顶点 ----
 impl Fixture {
     fn terrain(&self, delta: f32) {
+        self.terrain_grid(delta, 41, 41);
+    }
+    fn terrain_grid(&self, delta: f32, w: u32, h: u32) {
         self.declare(256);
+        let offset = 20 * w + 20;
+        let rest = w * h - offset - 1;
         let mut tail = vec![];
-        for n in [2u32, 41, 41, (-7793_i32) as u32, 0, 1, 840, 1] {
+        for n in [2u32, w, h, (-7793_i32) as u32, 0, 1, offset, 1] {
             tail.extend(n.to_le_bytes());
         }
         tail.extend(delta.to_le_bytes());
-        for n in [840u32, 8, 7] {
+        for n in [rest, 8, 7] {
             tail.extend(n.to_le_bytes());
         }
         tail.extend(b"pebbles");
-        for n in [1u32, 840, 1] {
+        for n in [1u32, offset, 1] {
             tail.extend(n.to_le_bytes());
         }
         tail.push(255);
         tail.extend(2u32.to_le_bytes());
         tail.extend(1u32.to_le_bytes());
         tail.push(255);
-        tail.extend(837u32.to_le_bytes());
+        tail.extend((rest - 3).to_le_bytes());
         let mut data = self.bytes();
         data.truncate(data.len() - 16);
         data.extend((tail.len() as u32).to_le_bytes());
@@ -468,6 +473,66 @@ fn line_is_atomic_and_preview_is_read_only() {
     );
     assert!(!f.0.path().join("bad.html").exists());
 }
+// ---- 故意使用不同的行宽，区分按坐标叠加、拉伸和直接拼接 ----
+fn check_grid_conflict(f: &Fixture, w: u32, h: u32) {
+    let surface = &f.query()["surface"];
+    assert_eq!(surface["available"], false);
+    assert_eq!(surface["preview_only"], true);
+    assert_eq!(surface["grid"], json!([101, 102]));
+    assert_eq!(surface["sco_grid"], json!([w, h]));
+    let audit = f.invoke(&["check", "--terrain"], true);
+    assert_eq!(audit["surface"]["available"], 0);
+    assert_eq!(audit["surface"]["preview_only"], 1);
+    assert_eq!(audit["surface"]["issues"][0]["preview_only"], true);
+    f.invoke(
+        &["view", "scn_test", "--map-only", "--out", "overlap.html"],
+        true,
+    );
+    let data = payload(&fs::read_to_string(f.0.path().join("overlap.html")).unwrap());
+    assert_eq!(&data["surface"], surface);
+    check_overlay(&data["ground"]);
+}
+fn check_overlay(g: &Value) {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    let cell = 20 * 101 + 20usize;
+    assert_eq!(g["z"].as_array().unwrap().len(), 101 * 102);
+    close(&g["z"][cell], -1.);
+    close(&g["z"][cell + 1], 0.);
+    let layer = g["layers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["name"] == "pebbles")
+        .unwrap();
+    let mask = STANDARD.decode(layer["weights"].as_str().unwrap()).unwrap();
+    assert_eq!(mask.len(), 101 * 102);
+    assert_eq!(&mask[cell..cell + 4], &[255, 0, 0, 255]);
+    assert_eq!(mask.iter().filter(|&&a| a > 0).count(), 2);
+}
+fn check_untrusted_heights(f: &Fixture) {
+    let probe = f.invoke(&["probe", "scn_test", "80", "80"], true);
+    assert!(probe["ground_z"].is_null() && probe["water_depth"].is_null());
+    f.invoke(&["mesh", "scn_test", "--terrain"], false);
+    f.reject(json!([{"op":"entry","number":0,"at":[80,80]}]));
+    f.reject(json!([{"op":"terrain.paint","center":[80,80],"radius":4,"material":"path"}]));
+    f.reject(json!([{"op":"navmesh.rebuild","region":"entire_scene","step":2}]));
+    f.reject(json!([{"op":"terrain.generate","set":{"hill_height":35}}]));
+}
+#[test]
+fn mismatched_grids_render_by_xy_without_granting_editable_ground() {
+    for (w, h) in [(117, 114), (61, 70), (117, 70)] {
+        let f = Fixture::new();
+        f.terrain_grid(-1., w, h);
+        let table = f.0.path().join("scenes.txt");
+        let row = "scn_test test 256 none none 0 0 100 100 -100 0x000000023000000000065192000000000000000000000000\n";
+        fs::write(&table, row).unwrap();
+        let before = f.bytes();
+        check_grid_conflict(&f, w, h);
+        check_untrusted_heights(&f);
+        assert_eq!(f.bytes(), before);
+        assert_eq!(fs::read_to_string(table).unwrap(), row);
+    }
+}
 #[test]
 fn unavailable_land_never_supplies_a_fake_height() {
     let f = Fixture::new();
@@ -475,6 +540,7 @@ fn unavailable_land_never_supplies_a_fake_height() {
     let audit = f.invoke(&["check", "--terrain"], true);
     assert_eq!(audit["surface"]["sources"]["fixed"], 1);
     assert_eq!(audit["surface"]["issues"][0]["scene"], "scn_test");
+    assert_eq!(audit["surface"]["preview_only"], 0);
     assert!(
         f.query()["surface"]["reason"]
             .as_str()

@@ -40,6 +40,7 @@ description: 在本机查询和布置《骑马与砍杀：战团》MOD 的 SCO �
 - `oh-my-scene probe SCENE 139 315` 查地面、坡度、材质、估算水深、各层寻路面。批量用 `--points '[[139,315],[139,286]]'` 或 `--points @points.json`，最多 4096 点。单位为米，Z 向上。水面是估算值，已知实际水位时给查询、预览和确认命令统一加 `--water-level -0.5`。
 - 道具在桥上或桌面时，先用 `oh-my-scene probe SCENE 139.357 285.644 --model 31`，室内地板用 `oh-my-scene probe SCENE 0 10 --model interior`。model_hits 按 Z 列出模型的各层表面，包含底面或房顶。多层时结合点击位置、入口和近邻选择 near_z，别默认取最高层。寻路高度可能比模型面高。
 - 不可用或超出地形时 ground_z 为 null，查看 reason。可明确使用模型、寻路面或已核实的 XYZ，禁止把未知高度当成零。
+- 当 `surface.preview_only` 为 true 时，SCO 网格与地形码尺寸不同。可用 `view` 看近似地形，`probe` 不提供地面高度。地面和水面的截图选点只给 `selection.xy`，`at` 为 null。请核对同一版本的 scenes.txt 和该场景的 SCO，不要据此改码、刷地、自动贴地或重建寻路。
 
 | at 写法 | 意义 |
 | --- | --- |

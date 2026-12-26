@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 场景声明、SCO 编辑层、生成器、涂层和可选的实测水位
- * [OUTPUT]: 地形参数、植被预览、图层编号、带适用范围和原因的地形、同 XY 位置的地面/水深/寻路高度
+ * [OUTPUT]: 可采样地形、仅供显示的异尺寸地形、图层编号与同 XY 位置的地面/水深/寻路高度
  * [POS]: 查看、布置和校验共享的空间参考
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -16,15 +16,25 @@ use crate::{
     project::{Site, Snapshot},
     sco::{Scene, Vec3},
 };
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result};
 use generate::{Grid, Key};
 use serde::Serialize;
 use serde_json::{Value, json};
 
+#[derive(Default)]
 pub struct Landscape {
     pub mesh: Option<Terrain>,
     pub reason: Option<String>,
-    pub declared: Option<f32>,
+    declared: Option<f32>,
+    // ---- 尺寸不符时只保留生成参数。预览网格不参与贴地、笔刷、寻路和植被 ----
+    preview: Option<GroundSpec>,
+}
+struct GroundSpec {
+    code: environment::Code,
+    key: Key,
+    sco_grid: [usize; 2],
+    level: Option<f32>,
+    muddy: bool,
 }
 pub struct Terrain {
     code: environment::Code,
@@ -83,21 +93,50 @@ impl Landscape {
         Self::for_scene(site, &s.scene, level)
     }
     pub fn for_scene(site: &Site, s: &Scene, level: Option<f32>) -> Self {
-        let declared = site.water_level;
-        match Terrain::build(site, s, level) {
-            Ok(mesh) => Self {
-                mesh: Some(mesh),
-                reason: None,
-                declared,
-            },
-            Err(e) => Self {
-                mesh: None,
-                reason: Some(e.to_string()),
-                declared,
-            },
+        let mut land = Self {
+            declared: site.water_level,
+            ..Self::default()
+        };
+        if let Err(e) = land.build(site, s, level) {
+            land.reason = Some(e.to_string());
         }
+        land
+    }
+    fn build(&mut self, site: &Site, s: &Scene, level: Option<f32>) -> Result<()> {
+        Source::of(site).validate()?;
+        let code = environment::Code::parse(site.terrain_code.as_deref().context("缺少地形码")?)?;
+        let key = Key::from_code(code);
+        let Grid { w, h, .. } = key.grid;
+        let size = s.terrain.as_ref().map_or([w, h], |e| e.size);
+        let spec = GroundSpec {
+            code,
+            key,
+            sco_grid: size,
+            level,
+            muddy: site.flags & 4096 != 0,
+        };
+        if size == [w, h] {
+            self.mesh = Some(spec.generate(s));
+        } else {
+            self.reason = Some(format!("SCO 网格 {size:?} 与地形码 {w} × {h} 不符"));
+            self.preview = (size[0] >= 2 && size[1] >= 2).then_some(spec);
+        }
+        Ok(())
+    }
+    pub fn preview_only(&self) -> bool {
+        self.preview.is_some()
+    }
+    pub fn preview_mesh(&self, scene: &Scene) -> Option<Terrain> {
+        let spec = self.preview.as_ref()?;
+        (scene.terrain.as_ref()?.size == spec.sco_grid).then(|| spec.generate(scene))
     }
     pub fn summary(&self) -> Value {
+        if let Some(spec) = &self.preview {
+            let grid = spec.key.grid;
+            return json!({"available":false,"preview_only":true,"reason":self.reason,
+                "sco_grid":spec.sco_grid,"grid":[grid.w,grid.h],"step":grid.step,
+                "extent":grid.meters(),"declared_water_z":self.declared});
+        }
         let Some(t) = &self.mesh else {
             return json!({"available":false,"reason":self.reason,"declared_water_z":self.declared});
         };
@@ -123,47 +162,61 @@ impl Landscape {
     }
 }
 
-impl Terrain {
-    fn build(site: &Site, s: &Scene, level: Option<f32>) -> Result<Self> {
-        Source::of(site).validate()?;
-        let code = environment::Code::parse(site.terrain_code.as_deref().context("缺少地形码")?)?;
-        let key = Key::from_code(code);
-        let grid = key.grid;
-        let edits = s.terrain.as_ref();
-        if let Some(e) = edits {
-            ensure!(
-                e.size == [grid.w, grid.h],
-                "SCO 网格 {:?} 与地形码 {} × {} 不符",
-                e.size,
-                grid.w,
-                grid.h
-            );
+// ---- 两张网格共用原点。按行对齐重叠的格点，避免尾列串到下一行 ----
+fn overlap<'a, T: 'a>(
+    dest: &'a mut [T],
+    width: usize,
+    src: &'a [T],
+    src_width: usize,
+) -> impl Iterator<Item = (&'a mut T, &'a T)> {
+    dest.chunks_exact_mut(width)
+        .zip(src.chunks_exact(src_width))
+        .flat_map(|(row, edits)| row.iter_mut().zip(edits))
+}
+
+#[test]
+fn overlap_preserves_edges_and_never_wraps_rows() {
+    let src = [1, 2, 3, 4, 5, 6];
+    for (width, expected) in [(2, [1, 2, 4, 5, 0, 0]), (3, [1, 2, 0, 3, 4, 0])] {
+        let mut out = [0; 6];
+        for (base, edit) in overlap(&mut out, width, &src, 6 / width) {
+            *base = *edit;
         }
-        let mut base = key.generate();
+        assert_eq!(out, expected);
+    }
+}
+
+impl GroundSpec {
+    fn generate(&self, s: &Scene) -> Terrain {
+        let grid = self.key.grid;
+        let edits = s.terrain.as_ref();
+        let mut base = self.key.generate();
         if let Some(e) = edits {
-            for (height, delta) in base.z.iter_mut().zip(&e.elevation) {
+            for (height, delta) in overlap(&mut base.z, grid.w, &e.elevation, e.size[0]) {
                 *height += delta;
             }
         }
-        let layers = paint::blend(&base, edits);
+        let layers = paint::blend(&base, grid, edits);
         let z = base.z;
         let diagonal = paint::split(grid, &z, &layers);
         // ---- 生成地形的河面使用独立网格。场景表的 -100 常与实际河面不符 ----
-        let (plane, source) = match level {
+        let (plane, source) = match self.level {
             Some(value) => (value, "override"),
             None => (-0.3, "macos_river_estimate"),
         };
-        Ok(Self {
-            code,
+        Terrain {
+            code: self.code,
             grid,
             z,
             diagonal,
             layers,
             plane,
             source,
-            muddy: site.flags & 4096 != 0,
-        })
+            muddy: self.muddy,
+        }
     }
+}
+impl Terrain {
     pub fn extent(&self) -> (usize, usize, f32) {
         (self.grid.w, self.grid.h, self.grid.step)
     }
