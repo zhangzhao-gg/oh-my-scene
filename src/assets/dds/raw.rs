@@ -1,6 +1,6 @@
 /*
  * [INPUT]: DDS 像素格式、行宽与原始数据
- * [OUTPUT]: 规范化的 RGB、灰度和半精度 RG 通道
+ * [OUTPUT]: 保持动态输入步幅、写入固定 RGBA 数组的 RGB、灰度和半精度 RG 通道
  * [POS]: 非块压缩 DDS 的解码与尺寸计算
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -73,7 +73,10 @@ impl Raw {
             .chunks_exact(self.row(w, level))
             .zip(dst.chunks_exact_mut(w * 4))
         {
-            for (raw, pixel) in line.chunks_exact(self.stride).zip(out.chunks_exact_mut(4)) {
+            for (raw, pixel) in line
+                .chunks_exact(self.stride)
+                .zip(out.as_chunks_mut::<4>().0)
+            {
                 let color = match self.masks {
                     Some(masks) => {
                         let mut b = [0; 4];

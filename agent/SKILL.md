@@ -37,6 +37,7 @@ description: 在本机查询和布置《骑马与砍杀：战团》MOD 的 SCO �
 ## 找落点
 
 - `oh-my-scene catalog lantern` 查本 MOD 的精确资源名称和植被变体。id 为零基记录号，number 在入口上是脚本点位号，index 为资源表编号。入口的使用方式需要时查对应的任务模板和脚本。
+- 设计 NeoGK 攻城推进时，先查目标服的 `cf_mt_damage_floor_check`、`cf_check_point_get` 和 `cf_new_entry_point`。米那斯提力斯参考版用横放的 `spr_barrier_8m`，`prop_vars` 依次为 `[10,0]`、`[11,0]`、`[12,0]`。每级十个入口从 70、80、90 起，前六个给守方，后四个给攻方。保留主旗入口 66，核对绕行跳点和双方复活位置。详见仓库的 [NeoGK 攻城检查点指南](../docs/gk-siege-checkpoints.md)。
 - `oh-my-scene probe SCENE 139 315` 查地面、坡度、材质、估算水深、各层寻路面。批量用 `--points '[[139,315],[139,286]]'` 或 `--points @points.json`，最多 4096 点。单位为米，Z 向上。水面是估算值，已知实际水位时给查询、预览和确认命令统一加 `--water-level -0.5`。
 - 道具在桥上或桌面时，先用 `oh-my-scene probe SCENE 139.357 285.644 --model 31`，室内地板用 `oh-my-scene probe SCENE 0 10 --model interior`。model_hits 按 Z 列出模型的各层表面，包含底面或房顶。多层时结合点击位置、入口和近邻选择 near_z，别默认取最高层。寻路高度可能比模型面高。
 - 不可用或超出地形时 ground_z 为 null，查看 reason。可明确使用模型、寻路面或已核实的 XYZ，禁止把未知高度当成零。
@@ -65,6 +66,13 @@ description: 在本机查询和布置《骑马与砍杀：战团》MOD 的 SCO �
 
 ## 地形、寻路和通行
 
+- 制作整图时先固定目标 MOD、模式、槽位、人数范围、性能要求和视觉目标。高模先分地面、树冠、建筑、水面与桥阶，记录采样、插补和人工设计来源。先制作含真实资源、出生、桥阶、门楼、旗点与一种动态器械的引擎样板，通过后再扩展。流程见[制作、验证与交付地图](../docs/map-production.md)。
+- 保存草稿后，用源码版新增的草稿验证命令检查完整路线：draft verify ID --checks @checks.json --out 新报告.json。checks 使用 schema_version=1，routes 填命名的 XYZ waypoints，默认双向；constraints 可检查 uniform_scale 或 region，并用 expected_name 防对象编号漂移。格式见制作指南。路线必须包含梯顶转向、塔内楼梯、机关室与返回，不能只验证起终点或附近可站点。
+- 门楼、圆塔等带内部通路的模型优先等比缩放。区域约束检查开关对象原点所在楼层，不检查脚本频道和交互距离。墙身阻挡、视觉封缝与共面闪烁分别复核。默认保守身体盒和静态离散采样不等于游戏胶囊体、连续扫掠或机关运行。
+- 正式审图用 draft render 从已保存草稿导出。预览的 content_identity 对应验证报告的 identity.content；完整验证另含 resource_fingerprint 和 identity.draft。用 draft verify ID --checks @checks.json --against 旧报告.json 检查 freshness.status 的 CURRENT 或 STALE，再核对本次 status 的 PASS、FAIL 或 INCOMPLETE。生成报告成功即退出 0，不能只看退出码。缺失碰撞不得记为通过。模型、地形、水位、请求或检查规范变化后，不能沿用旧版验证结论。
+- 交接分别记录草稿验证、应用回读、测试服实际安装、真人玩法和性能结果。测试服与交付包有差异时写明差异。静态 PASS 和成功开服不证明机关、船只重生、AI、联机或平衡通过。验证和写报告不构成 MOD 应用授权。
+
+- 导入已设计的高度网格用 `terrain.heightmap`，字段为 `grid`、`step` 和 `heights`。例如 grid 为 [178,180]、step 为 2 时，heights 必须包含32040个绝对高度。heights 按 y 行、x 列展开，单位米；grid 为列数、行数，step 为米制格距。尺寸和步长必须与生成后的实际网格一致，不重采样。高度须有限且绝对值不超过100000。操作进入同一草稿，可继续画笔和贴地摆放；仍须预览并确认才写入 MOD。
 - `oh-my-scene mesh SCENE` 或 `oh-my-scene mesh --tab ID` 查看统计、连通区和可用地表材质。加 `--full` 取 vertices、edges、faces、face_edges、tags，加 `--terrain` 取最终高程，按 y × 宽度 + x 排列。大数组重定向到临时文件后局部读取。
 - `oh-my-scene mesh --tab ID --from-entry 0 --to-entries 1,2 --agent infantry --collision` 检查入口间通路。按共享边、坡度与宽度筛选。可选 collision 还会在面心和共享边中点检查已解析的静态 BRF 碰撞体。留意 unresolved、blocked_samples、from_face 和 routes。步兵与骑兵的宽度和坡度是估算值，实际仍需游戏验证。
 - 以下对象放入 ops。先算所有地形操作，再布置对象，再按顺序改寻路网格，最后运行通行检查。对象的 nav 落点参照原始寻路面。改地形后检查原有物件、寻路面和道路是否悬空。地形可用中心点 center 或折线 path，radius、边缘羽化 smooth 和高度以米计，strength 为 0 到 1。
@@ -97,7 +105,9 @@ description: 在本机查询和布置《骑马与砍杀：战团》MOD 的 SCO �
 | 操作 | 示例 |
 | --- | --- |
 | 放道具、植被 | `{"op":"place","name":"spr_toro_lantern1","at":[134,310]}` 或 `{"op":"place","kind":"flora","name":"tree_11","variant":0,"at":[144,310]}` |
+| 放物品 | `{"op":"place","kind":"item","name":"itm_sniper_crossbow","at":[134,310],"prop_vars":[6,120]}`，名称与模型来自目标 MOD 的 item_kinds1.txt |
 | 新增入口 | `{"op":"entry","number":46,"at":[141,315],"yaw":180}`，编号在 0–255 内且未占用。不能删除、复制或缩放入口 |
+| 道具脚本参数 | 单个道具或物品的 place 可加 `"prop_vars":[71,84]`，依次写入 VarNo 和 VarNo2，分别限 0–255 和 0–127。按目标 MOD 核对含义，用 inspect 的 number 和 menu 复查。 |
 | 移动或旋转 | `{"op":"move","id":634,"by":[1,0,0]}`，相对 by 和绝对 at 互斥。yaw 是绕 Z 轴的绝对角度，设置后会清除倾斜。scale 为绝对三轴缩放 |
 | 三轴姿态与贴坡 | `{"op":"orient","id":2,"angles":[5,10,90]}` 按 XYZ 角度，或 `{"op":"orient","id":2,"align_ground":90,"at":[140,315]}` 按地表法线和方位角。place 可用 angles 或 align_ground 为 true 配合 yaw |
 | 新增通道 | `{"op":"passage","menu":3,"number":7,"at":[144,315,6]}`，先核对菜单与入口脚本。已有通道或物品支持 move |

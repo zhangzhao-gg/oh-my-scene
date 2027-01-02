@@ -2,6 +2,8 @@
 /dist/
 /gen/
 /node_modules/
+__pycache__/
+*.pyc
 /.local/
 .env
 .DS_Store
@@ -13,3 +15,10 @@
 *.[sS][cC][oO]
 .oh-my-scene/
 .scene-agent/
+
+# Local agent state and handoff notes
+/.workbuddy/
+/HANDOFF.md
+/HANDOFF_*.md
+/todo.md
+/renders/

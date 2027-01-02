@@ -1,6 +1,6 @@
 /*
  * [INPUT]: assets 只读资源索引、命令内只读 BRF 索引、SCO 对象世界变换和 XY 探针
- * [OUTPUT]: Model、各分件的垂直命中高度与坡度、按参考 Z 选面
+ * [OUTPUT]: Model、固定三元顶点与索引的垂直命中高度和坡度、按参考 Z 选面
  * [POS]: 支撑物查询，服务于室内地板、桌面和桥面布景
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -88,10 +88,12 @@ impl Surfaces {
             );
             let verts: Vec<Vec3> = mesh
                 .positions
-                .chunks_exact(3)
+                .as_chunks::<3>()
+                .0
+                .iter()
                 .map(|v| point(origin, basis, [v[0], v[1], v[2]]))
                 .collect();
-            for indices in mesh.indices.chunks_exact(3) {
+            for indices in mesh.indices.as_chunks::<3>().0 {
                 let at = |k: usize| {
                     verts
                         .get(indices[k] as usize)

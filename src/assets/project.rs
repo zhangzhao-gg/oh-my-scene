@@ -1,5 +1,5 @@
 /*
- * [INPUT]: 目录、环境变量与 module.ini
+ * [INPUT]: MOD 与 module.ini，或独立预览指定的本体目录，以及环境变量
  * [OUTPUT]: 共用的本体目录发现、资源包顺序及贴图索引
  * [POS]: 场景资源库的只读定位层
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
@@ -99,7 +99,7 @@ pub(crate) struct Project {
     pub textures: Textures,
 }
 
-fn directives(ini: &str) -> impl Iterator<Item = (bool, &str)> {
+pub(super) fn directives(ini: &str) -> impl Iterator<Item = (bool, &str)> {
     ini.trim_start_matches('\u{feff}').lines().filter_map(|s| {
         let (kind, value) = s.split('#').next()?.split_once('=')?;
         let is_mod = match kind.trim() {
@@ -112,6 +112,29 @@ fn directives(ini: &str) -> impl Iterator<Item = (bool, &str)> {
 }
 
 impl Project {
+    pub fn standalone(game: &Path) -> Result<Self> {
+        ensure!(
+            game.join("CommonRes").is_dir(),
+            "本体目录中未找到 CommonRes"
+        );
+        let game = game.canonicalize()?;
+        let common = files(&game.join("CommonRes"), "brf")?;
+        let textures = Textures {
+            base: files(&game.join("Textures"), "dds")?,
+            hd: files(&game.join("TexturesHD"), "dds")?,
+            adjacent: BTreeMap::from([(
+                game.join("CommonRes"),
+                files(&game.join("CommonRes"), "dds")?,
+            )]),
+            ..Default::default()
+        };
+        Ok(Self {
+            root: PathBuf::new(),
+            game: Some(game),
+            archives: common.into_values().collect(),
+            textures,
+        })
+    }
     pub fn open(dir: &Path, game: Option<&Path>) -> Result<Self> {
         let root = dir.canonicalize().context("找不到 MOD 目录")?;
         let data =

@@ -1,12 +1,21 @@
 /*
- * [INPUT]: 生成操作后的固定地形、原始分层、可选 BRUS 尾块和点或折线画笔
- * [OUTPUT]: 可回读的高差和材质增量、命中点数，段外尾块原样保留
+ * [INPUT]: 生成操作后的固定地形、原始分层、可选 BRUS 尾块、绝对高度网格和点或折线画笔
+ * [OUTPUT]: 同尺寸高度网格或画笔的高差和材质增量，段外尾块原样保留
  * [POS]: 仅重新编码受影响的图层
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 use super::*;
 use crate::terrain::KINDS;
 use std::collections::BTreeMap;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Heightmap {
+    op: String,
+    grid: [usize; 2],
+    step: f32,
+    heights: Vec<f32>,
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -141,6 +150,27 @@ pub fn apply(world: &World, ops: &[Value], report: &mut Vec<Value>) -> Result<Ve
         .unwrap_or_default();
     original.resize(z.len(), 0.);
     for op in ops.iter().filter(|v| brush(v)) {
+        if op["op"] == "terrain.heightmap" {
+            let map: Heightmap = serde_json::from_value(op.clone())?;
+            ensure!(
+                map.grid == [w, h] && map.step == step,
+                "高度图 grid 或 step 与目标地形不一致"
+            );
+            ensure!(
+                map.heights.len() == z.len(),
+                "高度图 heights 数量与 grid 不一致"
+            );
+            ensure!(
+                map.heights
+                    .iter()
+                    .all(|v| v.is_finite() && v.abs() <= 100000.),
+                "高度图包含无效或越界高度"
+            );
+            report.push(json!({"op":map.op,"grid":map.grid,"step":map.step,"points":z.len()}));
+            z = map.heights;
+            elevated = true;
+            continue;
+        }
         let b: Brush = serde_json::from_value(op.clone())?;
         ensure!(
             b.material.is_none() || b.op == "terrain.paint",

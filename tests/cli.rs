@@ -1,15 +1,107 @@
 /*
  * [INPUT]: 独立临时 MOD、合成 SCO 与双层 BRF 及实际可执行文件
- * [OUTPUT]: 草稿、网格、场景读写、BRUS 尾块保留、地形与水位、异尺寸预览与写入隔离、批量落点、快照定位和撤销断言
+ * [OUTPUT]: 单句地形的确定性、无植被别名、禁用词、数字尺寸及只读边界，草稿、网格、场景读写、BRUS 尾块保留、地形与水位、异尺寸预览与写入隔离、批量落点、快照定位和撤销断言
  * [POS]: 隔离测试，不触碰游戏目录
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 use serde_json::{Value, json};
 use std::{fs, path::PathBuf, process::Command};
 use tempfile::TempDir;
+#[path = "workbench/verification.rs"]
+mod verification;
 #[path = "workbench/cases.rs"]
 mod workbench;
 struct Fixture(TempDir);
+#[test]
+fn sentence_terrain_is_reproducible_and_read_only() {
+    let f = Fixture::new();
+    let original = f.bytes();
+    let sentence = "小型雪山与河流，稀疏植被";
+    let a = f.invoke(&["terrain", "--prompt", sentence], true);
+    let b = f.invoke(&["terrain", "--prompt", sentence], true);
+    assert_eq!(a, b);
+    assert_eq!(a["settings"]["region_type"], 4);
+    assert_eq!(a["settings"]["place_river"], true);
+    assert_eq!(a["surface"]["extent"], json!([160.0, 160.0]));
+    assert_eq!(a["generation"]["code"], a["code"]);
+    let different = f.invoke(&["terrain", "--prompt", "小型雪山与河流，另一张"], true);
+    assert_ne!(
+        a["settings"]["terrain_seed"],
+        different["settings"]["terrain_seed"]
+    );
+    let dry = f.invoke(&["terrain", "--prompt", "平坦草原无河流无植被"], true);
+    assert_eq!(dry["settings"]["place_river"], false);
+    assert_eq!(dry["settings"]["vegetation"], 0);
+    for sentence in ["plain no vegetation", "plain without vegetation"] {
+        let barren = f.invoke(&["terrain", "--prompt", sentence], true);
+        assert_eq!(barren["settings"]["vegetation"], 0, "{sentence}");
+        assert_eq!(barren["settings"]["disable_grass"], true, "{sentence}");
+    }
+    assert_eq!(
+        f.invoke(&["terrain", "--prompt", "broad plain"], true)["settings"]["region_type"],
+        3
+    );
+    for sentence in ["平原不要河流", "平原没有河流", "plain no river"] {
+        assert_eq!(
+            f.invoke(&["terrain", "--prompt", sentence], true)["settings"]["place_river"],
+            false
+        );
+    }
+    for sentence in [
+        "",
+        "hello",
+        "有城堡的平原",
+        "snow desert",
+        "无森林",
+        "200x300平原",
+        "大型小型平原",
+        "无雪平原",
+        "no mountain plain",
+        "茂密稀疏森林",
+        "平原公路",
+        "plain road",
+        "无林地平原",
+        "without woodland plain",
+        "没有荒漠平原",
+    ] {
+        f.invoke(&["terrain", "--prompt", sentence], false);
+    }
+    for sentence in [
+        "２００米平原",
+        "三百米平原",
+        "两百×三百米平原",
+        "三百平原",
+        "一里平原",
+        "一英里平原",
+    ] {
+        assert!(
+            f.invoke(&["terrain", "--prompt", sentence], false)["error"]
+                .as_str()
+                .unwrap()
+                .contains("暂不支持数字尺寸")
+        );
+    }
+    assert_eq!(original, f.bytes());
+    assert!(!f.0.path().join("workspace").exists());
+    assert!(!f.0.path().join(".oh-my-scene").exists());
+    let out = f.0.path().join("sentence.html");
+    f.invoke(
+        &[
+            "terrain",
+            "--prompt",
+            sentence,
+            "--out",
+            out.to_str().unwrap(),
+        ],
+        true,
+    );
+    assert!(
+        fs::read_to_string(out)
+            .unwrap()
+            .contains("scn_terrain_preview")
+    );
+    assert_eq!(original, f.bytes());
+}
 fn record(data: &mut Vec<u8>, kind: u32, name: &str, number: u32) {
     for n in [kind, 0, 0x1122abcd] {
         data.extend(n.to_le_bytes())
@@ -109,7 +201,7 @@ fn plan_apply_stale_and_exact_undo() {
         {"op":"remove","id":0},
         {"op":"move","id":1,"by":[1,2,0],"yaw":90},
         {"op":"duplicate","id":0,"at":[2,4,6]},
-        {"op":"place","kind":"prop","name":"spr_tree","at":[7,8,9],"scale":[2,3,4]},
+        {"op":"place","kind":"prop","name":"spr_tree","at":[7,8,9],"scale":[2,3,4],"prop_vars":[71,84]},
         {"op":"place","kind":"flora","name":"pine","at":[1,2,3]},
         {"op":"entry","number":44,"at":[-4,2,1]}]));
     let plan = f.edit(&req);
@@ -136,6 +228,8 @@ fn plan_apply_stale_and_exact_undo() {
     assert_eq!(new["objects"][0]["position"], json!([2., 4., 3.]));
     assert_eq!(new["objects"][2]["number"], 7);
     assert_eq!(new["objects"][3]["index"], 1);
+    assert_eq!(new["objects"][3]["number"], 71);
+    assert_eq!(new["objects"][3]["menu"], 84);
     assert_eq!(new["objects"][3]["scale"], json!([2., 3., 4.]));
     assert_eq!(new["objects"][4]["kind"], "flora");
     assert_eq!(new["objects"][5]["number"], 44);
@@ -168,6 +262,8 @@ fn invalid_requests_never_modify() {
         json!([{"op":"duplicate","id":1,"at":[0,0,0]}]),
         json!([{"op":"reindex","id":0}]),
         json!([{"op":"place","name":"spr_tree","at":[1,2]}]),
+        json!([{"op":"place","name":"spr_tree","at":[1,2,3],"prop_vars":[71,128]}]),
+        json!([{"op":"place","kind":"flora","name":"pine","at":[1,2,3],"prop_vars":[1,0]}]),
         json!([{"op":"line","name":"spr_tree","from":[1,1],"to":[1,1],"count":3}]),
         json!([{"op":"place","kind":"prop","name":"missing","at":[0,0,0]}]),
     ] {

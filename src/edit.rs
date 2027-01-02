@@ -1,6 +1,6 @@
 /*
- * [INPUT]: 场景快照、地形与模型支撑面、带版本号的批量请求
- * [OUTPUT]: 地形声明、空间操作、布置请求与来源、变更清单、原始编号映射、模型支撑关系和复读校验
+ * [INPUT]: 场景快照、地形与模型支撑面、带版本号的批量请求与道具及物品 VarNo 参数
+ * [OUTPUT]: 地形声明、空间操作、布置请求与来源、变更清单、原始编号映射、模型支撑关系和固定浮点数组的复读校验
  * [POS]: 无副作用批量编辑层
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -33,6 +33,7 @@ enum Op {
         angles: Option<Vec3>,
         align_ground: Option<bool>,
         scale: Option<Vec3>,
+        prop_vars: Option<[u8; 2]>,
         #[serde(default)]
         variant: u32,
     },
@@ -107,7 +108,7 @@ pub struct Plan {
     pub removed: Vec<usize>,
 }
 fn put(out: &mut [u8], values: &[f32]) {
-    for (bytes, v) in out.chunks_exact_mut(4).zip(values) {
+    for (bytes, v) in out.as_chunks_mut::<4>().0.iter_mut().zip(values) {
         bytes.copy_from_slice(&v.to_le_bytes());
     }
 }
@@ -265,6 +266,7 @@ impl Batch {
                 angles,
                 align_ground,
                 scale,
+                prop_vars,
                 variant,
             } => {
                 let def = p
@@ -272,11 +274,24 @@ impl Batch {
                     .context("资源名称缺失或同名，请先查 catalog")?;
                 ensure!((variant as usize) < def.meshes.len(), "无此变体");
                 let mut raw = new_record(
-                    if kind == "prop" { 0 } else { 4 },
+                    match kind.as_str() {
+                        "prop" => 0,
+                        "item" => 2,
+                        _ => 4,
+                    },
                     def.index,
                     &def.name,
                     variant,
                 )?;
+                if let Some([first, second]) = prop_vars {
+                    ensure!(
+                        matches!(kind.as_str(), "prop" | "item") && second <= 127,
+                        "仅道具与物品可设 VarNo，VarNo2 上限为 127"
+                    );
+                    let offset = 64 + def.name.len();
+                    raw[offset..offset + 4].copy_from_slice(&u32::from(first).to_le_bytes());
+                    raw[offset + 4..offset + 8].copy_from_slice(&u32::from(second).to_le_bytes());
+                }
                 ensure!(angles.is_none() || yaw == 0., "angles 与 yaw 互斥");
                 let align = align_ground.unwrap_or(false).then_some(yaw);
                 orient(
@@ -317,6 +332,7 @@ impl Batch {
                         at: Position::Ground(xy),
                         angles: None,
                         align_ground: None,
+                        prop_vars: None,
                         yaw,
                         scale,
                         variant,

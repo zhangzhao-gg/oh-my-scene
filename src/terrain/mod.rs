@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 场景声明、SCO 编辑层、生成器、涂层和可选的实测水位
- * [OUTPUT]: 可采样地形、仅供显示的异尺寸地形、图层编号与同 XY 位置的地面/水深/寻路高度
+ * [OUTPUT]: 可采样地形、局部碰撞三角面、仅供显示的异尺寸地形和独立于寻路的地面采样
  * [POS]: 查看、布置和校验共享的空间参考
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -146,9 +146,13 @@ impl Landscape {
             "layers": t.layers.iter().map(|l|l.name.as_str()).collect::<Vec<_>>()})
     }
     pub fn sample(&self, scene: &Scene, [x, y]: [f32; 2]) -> Sample {
+        let mut q = self.ground_sample([x, y]);
+        q.nav_face_z = scene.heights(x, y);
+        q
+    }
+    pub fn ground_sample(&self, [x, y]: [f32; 2]) -> Sample {
         let mut q = Sample {
             xy: [x, y],
-            nav_face_z: scene.heights(x, y),
             ..Default::default()
         };
         if let Some(mesh) = &self.mesh {
@@ -217,6 +221,31 @@ impl GroundSpec {
     }
 }
 impl Terrain {
+    pub fn triangles_in(
+        &self,
+        min: [f32; 2],
+        max: [f32; 2],
+    ) -> impl Iterator<Item = [Vec3; 3]> + '_ {
+        let Grid { w, h, step } = self.grid;
+        let range = move |lo: f32, hi: f32, n: usize| {
+            if hi < 0. || lo > (n - 1) as f32 * step {
+                return 0..0;
+            }
+            (lo / step).floor().max(0.) as usize..((hi / step).floor() as usize + 1).min(n - 1)
+        };
+        range(min[1], max[1], h).flat_map(move |row| {
+            range(min[0], max[0], w).flat_map(move |col| {
+                let a = row * w + col;
+                let (b, c, d) = (a + 1, a + w, a + w + 1);
+                let tris = if self.diagonal[a] == 1 {
+                    [[a, b, d], [a, d, c]]
+                } else {
+                    [[a, b, c], [b, d, c]]
+                };
+                tris.map(|tri| tri.map(|i| self.grid.point(i, self.z[i])))
+            })
+        })
+    }
     pub fn extent(&self) -> (usize, usize, f32) {
         (self.grid.w, self.grid.h, self.grid.step)
     }

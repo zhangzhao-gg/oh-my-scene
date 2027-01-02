@@ -1,14 +1,17 @@
 /*
- * [INPUT]: 六字地形码与局部参数
- * [OUTPUT]: 无损编解码、固定场景的地形生成计划
+ * [INPUT]: 六字地形码、单句描述与局部参数
+ * [OUTPUT]: 无损编解码、只读单句地形快照、固定场景的地形生成计划
  * [POS]: 地形生成器、草稿和预览共享的参数边界
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 mod flora;
+mod prompt;
 mod query;
 use crate::{layout::World, project::Project};
 use anyhow::{Context, Result, ensure};
 pub use flora::Nature;
+#[cfg(feature = "desktop")]
+pub use query::from_prompt;
 pub use query::{Query, run};
 use serde_json::{Value, json};
 

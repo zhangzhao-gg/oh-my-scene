@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 新旧备份目录、含有效植被表版本的只读快照、目标地形码及字节、可选的计划令牌
- * [OUTPUT]: 跨平台锁文件句柄、创建与克隆、差异摘要或原子替换后的状态与备份路径
+ * [OUTPUT]: 跨平台锁、创建与克隆、含物品定义复核的原子替换状态与备份路径
  * [POS]: 唯一 SCO 和 scenes.txt 地形码写入口，撤销也需预览和确认
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -143,9 +143,10 @@ fn stage(path: &Path, data: &[u8]) -> Result<NamedTempFile> {
     Ok(file)
 }
 fn fresh(p: &Project, s: &Snapshot) -> Result<()> {
-    let now = p.reopen()?.load(&s.name)?;
+    let fresh = p.reopen()?;
+    let now = fresh.load(&s.name)?;
     ensure!(
-        now.path == s.path && now.revision == s.revision,
+        now.path == s.path && now.revision == s.revision && fresh.item_digest == p.item_digest,
         "写入前文件或定义已改变，取消"
     );
     Ok(())
@@ -310,4 +311,45 @@ fn transaction(
         result["revision"] = json!(p.reopen()?.load(&s.name)?.revision);
     }
     Ok(result)
+}
+
+#[test]
+fn stale_item_table_is_rejected_at_commit_before_writing() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::create_dir(root.join("SceneObj")).unwrap();
+    fs::write(root.join("module.ini"), "").unwrap();
+    let scene = root.join("SceneObj/scn_test.sco");
+    let original = empty_scene();
+    fs::write(&scene, &original).unwrap();
+    let items = root.join("item_kinds1.txt");
+    let first = "itm_first First First 1 first_mesh 0";
+    let second = "itm_second Second Second 1 second_mesh 0";
+    fs::write(
+        &items,
+        format!("itemsfile version 3\n2\n{first}\n{second}\n"),
+    )
+    .unwrap();
+    let p = Project::open(root, None).unwrap();
+    let s = p.load("scn_test").unwrap();
+    let request = json!({"revision":s.revision,"ops":[{"op":"place","kind":"item","name":"itm_first","at":[1,2,3]}]});
+    let world = crate::layout::World::read(&p, &s, None, None, false);
+    let plan = crate::edit::plan(&world, serde_json::from_value(request.clone()).unwrap()).unwrap();
+    let preview = save(&p, &s, &plan, None).unwrap();
+    fs::write(
+        &items,
+        format!("itemsfile version 3\n2\n{second}\n{first}\n"),
+    )
+    .unwrap();
+    let error = save(&p, &s, &plan, preview["token"].as_str()).unwrap_err();
+    assert!(error.to_string().contains("定义已改变"), "{error:#}");
+    assert_eq!(fs::read(&scene).unwrap(), original);
+    let fresh = p.reopen().unwrap();
+    let now = fresh.load("scn_test").unwrap();
+    assert_eq!(now.revision, s.revision);
+    let world = crate::layout::World::read(&fresh, &now, None, None, false);
+    let plan = crate::edit::plan(&world, serde_json::from_value(request).unwrap()).unwrap();
+    let preview = save(&fresh, &now, &plan, None).unwrap();
+    save(&fresh, &now, &plan, preview["token"].as_str()).unwrap();
+    assert_eq!(fresh.load("scn_test").unwrap().scene.objects[0].index, 1);
 }

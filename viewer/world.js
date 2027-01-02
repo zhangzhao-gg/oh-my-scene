@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 估算自然层、BRF 碰撞体、SCO 旋转基、BRF 模型、ground.js 地形与河面、camera.js 相机控制
- * [OUTPUT]: 只读实例、阴影、室内剖切、按层拾取、定位截图、视角恢复、资源释放与双版本地形和寻路
+ * [OUTPUT]: 只读实例、阴影、室内剖切、按层拾取、含隐藏窗口尺寸回退的定位截图、视角恢复、资源释放与双版本地形和寻路
  * [POS]: 本地 Three.js 视口
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -322,8 +322,7 @@ export function world(host,data,pick,onWalk) {
     sun.position.copy(sun.target.position).add(sunlight)
   }
   let started=false
-  function resize(){
-    const w=host.clientWidth,h=host.clientHeight
+  function resize(w=host.clientWidth,h=host.clientHeight){
     if(!w||!h)return
     renderer.setSize(w,h,false)
     camera.aspect=w/h
@@ -334,7 +333,7 @@ export function world(host,data,pick,onWalk) {
     }
     draw()
   }
-  const observer=new ResizeObserver(resize)
+  const observer=new ResizeObserver(()=>resize())
   observer.observe(host)
   function destroy(){
     dead=true
@@ -355,7 +354,7 @@ export function world(host,data,pick,onWalk) {
   async function frame(){
     const decoded=await Promise.all(loaded)
     if(decoded.includes(false))throw new Error('截图前有贴图解码失败')
-    resize()
+    resize(host.clientWidth||1340,host.clientHeight||860)
     lighting()
     renderer.render(scene,camera)
     const mark=ring.visible?ring.position.clone().project(camera):null

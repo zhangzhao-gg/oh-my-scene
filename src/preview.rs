@@ -1,6 +1,6 @@
 /*
  * [INPUT]: assets 只读资源索引、World 资源目录、可显示的地形含仅预览网格、原场景与可选变更计划
- * [OUTPUT]: 手工植被定义来源、估算植被批次、统一的桌面和离线三维数据、布置请求与来源、原始编号、碰撞体、地表与寻路双版本、室内标志、布局检查和缺失清单
+ * [OUTPUT]: 最终内容身份、手工植被来源及变体碰撞、桌面和离线三维数据、RGBA 缩略图、布置请求、原始编号、地表与寻路双版本及缺失清单
  * [POS]: 查看器数据打包、持久化标签、无本机路径的离线提示词、启动与定位截图读写
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -29,7 +29,7 @@ fn png(data: Vec<u8>) -> Result<String> {
         .chunks_exact(4 * w as usize)
         .step_by(step as usize)
     {
-        for color in row.chunks_exact(4).step_by(step as usize) {
+        for color in row.as_chunks::<4>().0.iter().step_by(step as usize) {
             pixels.extend_from_slice(color)
         }
     }
@@ -101,7 +101,7 @@ impl Library {
 fn objects(world: &World, s: &Scene, c: Option<&Catalog>, lib: &mut Library) -> Vec<Value> {
     s.objects.iter().enumerate().map(|(id,o)|{
         let (mesh,hidden)=world.model(o).unwrap_or_default();
-        let body=world.project.definition(o.kind,&o.name).map(|d|d.collision.as_str()).unwrap_or("");
+        let body=world.project.definition(o.kind,&o.name).and_then(|d|d.collision(o)).unwrap_or("");
         if let Some(c)=c{
             if !matches!(body,""|"none"|"0")&&!lib.bodies.contains_key(body){
                 let geometry=c.collision(body).ok().flatten();
@@ -218,7 +218,15 @@ pub fn snapshot(
         "指定的聚焦对象不存在"
     );
     let surface = world.land.summary();
-    let data = json!({"name":s.name,"title":p.title(&s.name),"revision":s.revision,"original":original,"proposed":proposed,"floraSource":p.flora_source,"floraIssue":p.flora_issue,
+    let content_identity = crate::verification::content(
+        p,
+        s,
+        plan.map_or(s.data.as_slice(), |v| &v.bytes),
+        plan.and_then(|v| v.site.as_ref())
+            .unwrap_or(&p.sites[&s.name]),
+        world.level,
+    )?;
+    let data = json!({"content_identity":content_identity,"name":s.name,"title":p.title(&s.name),"revision":s.revision,"original":original,"proposed":proposed,"floraSource":p.flora_source,"floraIssue":p.flora_issue,
         "request":plan.map(|x|&x.request),"insertedBy":plan.map(|x|&x.inserted_by),
         "removed":plan.map(|x|&x.removed),"added":plan.map(|x|&x.added),"originalIds":plan.map(|x|&x.original_ids),
         "alternate":alternate,"nature":natural,"spatial":plan.map(|p|&p.spatial),"ground":ground,"focus":focus,"vertices":s.scene.vertices,"faces":s.scene.faces,"bodies":lib.bodies,"models":lib.models,"textures":lib.textures,
@@ -319,6 +327,7 @@ pub fn render(
     let mut data = snapshot(world, plan, map_only, focus)?;
     if let Some(t) = draft {
         data["tab"] = json!({"id":t.id,"version":t.version,"name":t.name});
+        data["draft_identity"] = json!(crate::verification::draft(t)?);
     }
     if let Some(path) = out {
         if png {
@@ -346,7 +355,7 @@ pub fn render(
         "original"
     };
     Ok(
-        json!({"file":file,"desktop":open,"tab":tab,"surface":if data["alternate"]["surface"].is_null(){&data["surface"]}else{&data["alternate"]["surface"]},"pending":plan.is_some(),
+        json!({"content_identity":data["content_identity"],"draft_identity":data["draft_identity"],"file":file,"desktop":open,"tab":tab,"surface":if data["alternate"]["surface"].is_null(){&data["surface"]}else{&data["alternate"]["surface"]},"pending":plan.is_some(),
         "nature":if data["alternate"]["nature"].is_null(){&data["nature"]["summary"]}else{&data["alternate"]["nature"]["summary"]},
         "models":data["models"].as_object().map_or(0, |m| m.len()),
         "textures":data["textures"].as_object().map_or(0, |m| m.len()),

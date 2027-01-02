@@ -1,6 +1,6 @@
 /*
  * [INPUT]: BRF 网格顺序、物品表与原始名称
- * [OUTPUT]: 分件索引和物品默认模型名
+ * [OUTPUT]: 分件索引、物品表编号与默认模型名
  * [POS]: 仅供场景对象与支撑面查找，不加载兵种装备与动画
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -40,10 +40,16 @@ pub(super) fn group(meshes: &[Entry<Mesh>]) -> HashMap<String, Vec<usize>> {
     groups
 }
 
-pub(super) fn items(root: &Path) -> HashMap<String, String> {
-    let mut models = HashMap::new();
+pub(crate) struct ItemDefinition {
+    pub name: String,
+    pub index: u32,
+    pub mesh: String,
+}
+
+pub(crate) fn item_definitions(root: &Path) -> Vec<ItemDefinition> {
+    let mut definitions = vec![];
     let Ok(bytes) = std::fs::read(root.join("item_kinds1.txt")) else {
-        return models;
+        return definitions;
     };
     let text = match std::str::from_utf8(&bytes) {
         Ok(text) => std::borrow::Cow::Borrowed(text),
@@ -51,12 +57,13 @@ pub(super) fn items(root: &Path) -> HashMap<String, String> {
     };
     let mut lines = text.trim_start_matches('\u{feff}').lines();
     if lines.next().map(str::trim) != Some("itemsfile version 3") {
-        return models;
+        return definitions;
     }
-    for row in lines
+    for (index, row) in lines
         .skip(1)
         .map(str::trim_start)
         .filter(|r| r.starts_with("itm_"))
+        .enumerate()
     {
         let mut words = row.split_whitespace();
         let Some(id) = words.next() else { continue };
@@ -66,10 +73,22 @@ pub(super) fn items(root: &Path) -> HashMap<String, String> {
         if count > 0
             && let Some(name) = words.next()
         {
-            models
-                .entry(id.to_ascii_lowercase())
-                .or_insert_with(|| name.to_owned());
+            definitions.push(ItemDefinition {
+                name: id.to_owned(),
+                index: index as u32,
+                mesh: name.to_owned(),
+            });
         }
+    }
+    definitions
+}
+
+pub(super) fn items(root: &Path) -> HashMap<String, String> {
+    let mut models = HashMap::new();
+    for item in item_definitions(root) {
+        models
+            .entry(item.name.to_ascii_lowercase())
+            .or_insert(item.mesh);
     }
     models
 }

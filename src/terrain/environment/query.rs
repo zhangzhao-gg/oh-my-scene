@@ -1,6 +1,6 @@
 /*
- * [INPUT]: 生成参数、本体目录、可选地形码或场景与标签
- * [OUTPUT]: 只读地形、估算植被、可保存请求和独立预览
+ * [INPUT]: 单句地形描述、生成参数、本体目录、可选地形码或场景与标签
+ * [OUTPUT]: 只读地形、估算植被、可保存请求，以及无需 MOD 的本体资源预览
  * [POS]: 连接 CLI、场景地表及离线导出
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -27,6 +27,9 @@ pub struct Query {
     /// 仅替换指定字段，例如 '{"vegetation":40,"disable_grass":false}'
     #[arg(long, default_value = "{}")]
     set: String,
+    /// 本地关键词生成，例如：小型雪山与河流
+    #[arg(long, conflicts_with_all = ["scene", "tab", "code", "set"])]
+    prompt: Option<String>,
     #[arg(long)]
     out: Option<PathBuf>,
 }
@@ -53,6 +56,7 @@ fn blank(p: &mut Project) -> Result<Snapshot> {
     })
 }
 pub fn run(cli: &Cli, q: &Query) -> Result<Value> {
+    let description = q.prompt.as_deref().map(super::prompt::parse).transpose()?;
     let (mut p, s, level, game, tab) = if let Some(id) = &q.tab {
         let book = crate::draft::read()?;
         let t = book.tab(id)?;
@@ -65,7 +69,9 @@ pub fn run(cli: &Cli, q: &Query) -> Result<Value> {
             Some((t.version, t.request(None)?)),
         )
     } else {
-        let mut p = if q.scene.is_some() || cli.module.join("module.ini").try_exists()? {
+        let mut p = if q.prompt.is_some() {
+            Project::standalone(cli.game.as_deref())?
+        } else if q.scene.is_some() || cli.module.join("module.ini").try_exists()? {
             Project::open(&cli.module, cli.game.as_deref())?
         } else {
             ensure!(cli.module == std::path::Path::new("."), "找不到 MOD");
@@ -102,8 +108,16 @@ pub fn run(cli: &Cli, q: &Query) -> Result<Value> {
         .map(Code::parse)
         .transpose()?
         .unwrap_or(current)
-        .patch(&serde_json::from_str(&q.set)?)?;
+        .patch(
+            &description
+                .as_ref()
+                .map(|v| v.settings.clone())
+                .unwrap_or(serde_json::from_str(&q.set)?),
+        )?;
     let mut result = code.info();
+    if let (Some(text), Some(description)) = (&q.prompt, &description) {
+        result["generation"] = json!({"prompt":text.trim(),"summary":description.summary,"settings":result["settings"],"code":code.hex()});
+    }
     let mut request = None;
     if standalone {
         p.sites.get_mut(&s.name).unwrap().terrain_code = Some(code.hex());
@@ -133,7 +147,7 @@ pub fn run(cli: &Cli, q: &Query) -> Result<Value> {
         &s,
         game.as_deref(),
         level,
-        needs_models && !p.root.as_os_str().is_empty(),
+        needs_models && (!p.root.as_os_str().is_empty() || game.is_some()),
     );
     let plan = request
         .map(|req| crate::edit::plan(&world, serde_json::from_value(req)?))
@@ -167,4 +181,83 @@ pub fn run(cli: &Cli, q: &Query) -> Result<Value> {
         result["nature"] = Nature::sample(land, &p).summary;
     }
     Ok(result)
+}
+
+#[cfg(feature = "desktop")]
+pub fn from_prompt(text: &str, game: Option<&std::path::Path>) -> Result<Value> {
+    let description = super::prompt::parse(text)?;
+    let mut project = Project::standalone(game)?;
+    let snapshot = blank(&mut project)?;
+    let code = Code::parse(
+        project.sites[&snapshot.name]
+            .terrain_code
+            .as_deref()
+            .unwrap(),
+    )?
+    .patch(&description.settings)?;
+    project.sites.get_mut(&snapshot.name).unwrap().terrain_code = Some(code.hex());
+    let world = World::read(&project, &snapshot, game, None, game.is_some());
+    let mut data = preview::snapshot(&world, None, false, None)?;
+    data["generation"] = json!({"prompt":text.trim(),"summary":description.summary,"settings":code.info()["settings"],"code":code.hex()});
+    Ok(data)
+}
+
+#[cfg(all(test, feature = "desktop"))]
+#[test]
+fn sentence_preview_and_cli_share_code_and_surface() -> Result<()> {
+    use clap::Parser;
+    let text = "小型雪山与河流";
+    let cli = crate::Cli::try_parse_from(["oh-my-scene", "terrain", "--prompt", text])?;
+    let crate::Command::Terrain(query) = &cli.cmd else {
+        unreachable!()
+    };
+    let result = run(&cli, query)?;
+    let data = from_prompt(text, None)?;
+    assert_eq!(data["generation"]["code"], result["code"]);
+    assert_eq!(data["generation"]["settings"], result["settings"]);
+    assert_eq!(data["surface"]["extent"], result["surface"]["extent"]);
+    assert!(data.get("confirmation").is_none());
+    assert!(data.get("tab").is_none_or(Value::is_null));
+    Ok(())
+}
+
+#[cfg(all(test, feature = "desktop"))]
+#[test]
+fn sentence_preview_loads_game_resources_without_a_module() -> Result<()> {
+    use std::fs;
+    let game = tempfile::tempdir()?;
+    fs::create_dir(game.path().join("CommonRes"))?;
+    fs::create_dir(game.path().join("Data"))?;
+    let flags = (1000u64 << 32) | 0x400000 | 4;
+    fs::write(
+        game.path().join("Data/flora_kinds.txt"),
+        format!("1\npine {flags} 1\n pine_a 0\n"),
+    )?;
+    let mut brf = vec![];
+    let text = |bytes: &mut Vec<u8>, value: &str| {
+        bytes.extend((value.len() as u32).to_le_bytes());
+        bytes.extend(value.as_bytes());
+    };
+    text(&mut brf, "mesh");
+    brf.extend(1u32.to_le_bytes());
+    text(&mut brf, "pine_a");
+    brf.extend(0u32.to_le_bytes());
+    text(&mut brf, "none");
+    brf.extend([0; 20]);
+    text(&mut brf, "end");
+    fs::write(game.path().join("CommonRes/trees.brf"), brf)?;
+    let data = from_prompt("小型平原茂密植被", Some(game.path()))?;
+    assert_eq!(data["mapOnly"], false);
+    assert!(data["nature"]["summary"]["total"].as_u64().unwrap() > 0);
+    assert!(!data["models"]["pine_a"].as_array().unwrap().is_empty());
+    assert_eq!(data["nature"]["summary"]["missing_models"], json!([]));
+    assert!(
+        data["missing"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|issue| !issue.as_str().unwrap().contains("无法读取 BRF"))
+    );
+    assert!(!game.path().join("module.ini").exists());
+    Ok(())
 }

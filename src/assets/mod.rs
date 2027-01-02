@@ -1,11 +1,13 @@
 /*
- * [INPUT]: module.ini、物品表、BRF、DDS 和可选本体路径
- * [OUTPUT]: 本体目录发现和 Catalog 的分件、贴图、材质、碰撞与几何查询
+ * [INPUT]: MOD module.ini、物品表、BRF、DDS，或独立预览的本体资源
+ * [OUTPUT]: 本体目录发现、物品表定义、材质贴图缺失证据和 Catalog 几何查询
  * [POS]: 场景预览和定位共用的只读资源索引，源自 OpenBRF Studio 的静态读取逻辑
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 mod brf;
 mod dds;
+mod evidence;
+pub(crate) use evidence::{Fingerprint, fingerprint};
 mod models;
 mod project;
 #[cfg(test)]
@@ -14,6 +16,7 @@ mod textures;
 use anyhow::{Context, Result};
 pub use brf::{Body, Geometry};
 use brf::{Material, Mesh};
+pub(crate) use models::item_definitions;
 pub(crate) use project::find_game;
 use std::{collections::HashMap, fs, path::Path};
 use textures::Images;
@@ -51,9 +54,45 @@ fn preferred<'a>(items: &'a [Entry<Material>], source: usize, name: &str) -> Opt
 }
 
 impl Catalog {
+    pub fn model_issues(&self, name: &str) -> Vec<String> {
+        let mut issues = vec![];
+        for &id in self.mesh_parts(name) {
+            let entry = &self.meshes[id];
+            let Ok((_, material)) = self.appearance(id) else {
+                issues.push(format!("material:{name}"));
+                continue;
+            };
+            let Some(material) = material else {
+                if !matches!(entry.record.material.as_str(), "" | "none" | "0") {
+                    issues.push(format!("material:{name}:{}", entry.record.material));
+                }
+                continue;
+            };
+            let Some(dir) = self.project.archives[entry.source].parent() else {
+                continue;
+            };
+            for map in &material.maps {
+                if !map.is_empty() && !map.eq_ignore_ascii_case("none") && map != "0" {
+                    issues.extend(
+                        self.images
+                            .missing(&self.project.textures, dir, map)
+                            .into_iter()
+                            .map(|missing| format!("texture:{name}:{missing}")),
+                    );
+                }
+            }
+        }
+        issues
+    }
     pub fn open(dir: &Path, game: Option<&Path>) -> Result<Self> {
         let project = project::Project::open(dir, game)?;
         let items = models::items(&project.root);
+        Self::load(project, items)
+    }
+    pub fn standalone(game: &Path) -> Result<Self> {
+        Self::load(project::Project::standalone(game)?, HashMap::new())
+    }
+    fn load(project: project::Project, items: HashMap<String, String>) -> Result<Self> {
         let mut catalog = Self {
             project,
             items,

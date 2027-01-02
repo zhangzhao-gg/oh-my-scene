@@ -18,6 +18,7 @@ mod session;
 mod store;
 mod terrain;
 mod update;
+mod verification;
 
 use anyhow::{Context, Result, ensure};
 use clap::{Args, Parser, Subcommand};

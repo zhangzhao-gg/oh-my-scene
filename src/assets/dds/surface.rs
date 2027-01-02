@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 已校验格式、纹理文件与输出尺寸
- * [OUTPUT]: 逐行解码与限尺寸预览
+ * [OUTPUT]: 逐行解码与按固定 RGBA 数组抽样的限尺寸预览
  * [POS]: 大纹理的有界读取
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -139,7 +139,7 @@ impl Surface {
                 if step == 1 {
                     out.write_all(row)?;
                 } else {
-                    for pixel in row.chunks_exact(4).step_by(step as usize) {
+                    for pixel in row.as_chunks::<4>().0.iter().step_by(step as usize) {
                         out.write_all(pixel)?;
                     }
                 }

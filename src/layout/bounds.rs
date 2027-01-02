@@ -1,6 +1,6 @@
 /*
  * [INPUT]: assets 只读资源索引、BRF 首帧分件包围盒、面索引与 SCO 的 XYZ 基向量
- * [OUTPUT]: 世界坐标变换、底座高度、分离轴检测与三角面复核和寻路净空
+ * [OUTPUT]: 世界坐标变换、底座高度、分离轴检测与固定三元索引的三角面复核和寻路净空
  * [POS]: 离线几何检查，不依赖渲染器或物理引擎
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -198,7 +198,9 @@ impl Faces {
             };
             if mesh
                 .indices
-                .chunks_exact(3)
+                .as_chunks::<3>()
+                .0
+                .iter()
                 .any(|v| shape.triangle([vertex(v[0]), vertex(v[1]), vertex(v[2])]))
             {
                 return Some(true);

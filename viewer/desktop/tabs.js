@@ -1,6 +1,6 @@
 /*
  * [INPUT]: Tauri 工作簿、草稿版本、共享三维视口
- * [OUTPUT]: 多标签切换、历史、实时刷新和受控应用
+ * [OUTPUT]: 多标签切换与导航通知、独立于预览刷新的窗口唤醒、历史、只读地形预览和受控应用
  * [POS]: 只保留一个活动 WebGL 上下文，视角按标签保存
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -20,8 +20,8 @@ function remember(tab,viewer){
 function recall(tab){
   try{return JSON.parse(localStorage.getItem(storage(tab.id)))}catch{return null}
 }
-export function workbench(show,browse,problem){
-  let book,active,viewer,busy=false,again=false,loaded='',pending=false
+export function workbench(show,browse,problem,navigate){
+  let book,active,viewer,busy=false,again=false,loaded='',pending=false,standalone=false
   const seen=new Map()
   function announce(text){
     el('saved').textContent=text
@@ -33,12 +33,15 @@ export function workbench(show,browse,problem){
   }
   function status(){
     el('apply').disabled=!pending||!active?.dirty||active.conflict||busy
+    if(standalone)return announce('生成的地形 · 只读预览')
     if(!active)return announce('选择场景')
     if(active.conflict)return announce('原文件已变化 · 暂停应用')
     announce(active.dirty?'已自动保存 · v'+active.version:'原场景')
   }
   async function act(action,id=active?.id,extra={}){
+    navigate()
     try{
+      if(standalone){standalone=false;loaded='';leave()}
       const result=await invoke('tab_action',{action,id,version:active?.version,...extra})
       el('drafts').close()
       if(result?.applied)announce('已备份并应用')
@@ -58,13 +61,13 @@ export function workbench(show,browse,problem){
     for(const tab of book.tabs.filter(t=>t.open)){
       const row=document.createElement('div')
       row.className='tab'
-      row.classList.toggle('current',tab.id===book.active)
+      row.classList.toggle('current',!standalone&&tab.id===book.active)
       row.classList.toggle('dirty',tab.dirty)
       row.classList.toggle('fresh',tab.id!==book.active&&seen.has(tab.id)&&seen.get(tab.id)!==tab.version)
       const name=button(tab.name,()=>select(tab.id))
       name.title=tab.title+' · '+tab.id+'\n'+tab.module
       name.setAttribute('role','tab')
-      name.setAttribute('aria-selected',tab.id===book.active)
+      name.setAttribute('aria-selected',!standalone&&tab.id===book.active)
       const close=button('×',()=>act('close',tab.id))
       close.title='关闭标签，保留草稿'
       row.append(name,close)
@@ -81,6 +84,7 @@ export function workbench(show,browse,problem){
     viewer=null
     active=null
     pending=false
+    el('generation').hidden=true
   }
   async function load(tab){
     if(!tab){
@@ -92,6 +96,7 @@ export function workbench(show,browse,problem){
     }
     announce('正在载入…')
     const bytes=await invoke('load_tab',{id:tab.id,version:tab.version})
+    if(standalone)return
     const data=JSON.parse(new TextDecoder().decode(bytes))
     const updated=active?.id===tab.id
     leave()
@@ -106,7 +111,14 @@ export function workbench(show,browse,problem){
     if(busy){again=true;return}
     busy=true
     try{
+      const raised=await invoke('wake_up')
+      if(raised){
+        navigate()
+        if(standalone){standalone=false;loaded='';leave()}
+      }
+      if(standalone)return
       const next=await invoke('workspace')
+      if(standalone)return
       if(book?.sequence===next.sequence&&loaded)return
       const tab=next.tabs.find(t=>t.id===next.active)
       const peers=tab?next.tabs.filter(t=>t.id!==tab.id&&t.scene===tab.scene&&t.module===tab.module&&t.last_apply).map(t=>t.id+'/'+t.last_apply).join(','):''
@@ -115,10 +127,12 @@ export function workbench(show,browse,problem){
       if(key!==loaded){
         el('apply').disabled=true
         await load(tab)
+        if(standalone)return
         loaded=key
       }else if(active)active.name=tab.name
       drawTabs()
     }catch(error){
+      if(standalone)return
       loaded='error'
       leave()
       problem(error)
@@ -128,6 +142,16 @@ export function workbench(show,browse,problem){
       status()
       if(again){again=false;void refresh()}
     }
+  }
+  async function preview(data){
+    standalone=true
+    loaded=''
+    leave()
+    await invoke('visible_scene',{scene:null})
+    if(!standalone)return
+    viewer=show(data)
+    drawTabs()
+    status()
   }
   function section(id,title){
     const box=el(id),heading=document.createElement('h4')
@@ -174,5 +198,5 @@ export function workbench(show,browse,problem){
     setInterval(refresh,850)
     setInterval(()=>remember(active,viewer),2500)
   }
-  return {start,select,newTab:scene=>act('new',scene)}
+  return {start,select,preview,newTab:scene=>act('new',scene)}
 }

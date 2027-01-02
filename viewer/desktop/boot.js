@@ -1,6 +1,6 @@
 /*
  * [INPUT]: Tauri 工作簿命令、agent.js 的提示词绑定和场景摘要、共用视口 mount 和 shot 的 PNG 生成
- * [OUTPUT]: 选择 MOD、检索场景、打开多标签草稿、通用提示词、窗口查询和本机截图
+ * [OUTPUT]: 选择 MOD、检索场景、随导航失效且清除进度的地形预览、多标签草稿、通用提示词和本机截图
  * [POS]: 独立桌面程序入口，复用本地工作簿的确认流程
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -42,9 +42,16 @@ function contours(){
 }
 function show(data,saved,changed){
   el('launch').hidden=true
+  el('generation').hidden=!data.generation
+  if(data.generation){
+    el('generationSummary').textContent=data.generation.summary
+    const copy=el('copyTerrainCode')
+    copy.textContent='复制地形码'
+    copy.onclick=()=>copyText(data.generation.code,()=>{copy.textContent='已复制地形码'})
+  }
   const viewer=mount(data,pending=>{
     changed?.(pending)
-    if(capture)return
+    if(capture||data.generation)return
     invoke('visible_scene',{scene:visibleScene(data,pending)}).catch(error=>viewer.notify('Agent 暂时无法读取场景 · '+error))
   },saved)
   const shoot=el('shoot'),back=el('switchScene')
@@ -107,7 +114,53 @@ async function browse(choose){
   search()
   el('search').focus()
 }
-const desk=workbench(show,browse,problem)
+let navigation=0
+const desk=workbench(show,browse,problem,()=>{navigation++})
+function generator(){
+  const form=el('generator'),area=el('mapPrompt'),status=el('generationStatus')
+  let generating=false
+  for(const button of el('generationExamples').querySelectorAll('button')){
+    button.onclick=()=>{area.value=button.textContent;area.focus()}
+  }
+  area.onkeydown=event=>{
+    if(event.key==='Enter'&&(event.ctrlKey||event.metaKey)&&!event.isComposing){
+      event.preventDefault()
+      form.requestSubmit()
+    }
+  }
+  form.onsubmit=async event=>{
+    event.preventDefault()
+    if(generating)return
+    const prompt=area.value.trim()
+    if(!prompt){area.focus();return}
+    const token=++navigation
+    generating=true
+    form.setAttribute('aria-busy','true')
+    status.classList.remove('error')
+    status.textContent='正在生成地形…'
+    for(const control of form.querySelectorAll('button,textarea'))control.disabled=true
+    try{
+      const bytes=await invoke('generate_map',{prompt})
+      if(token!==navigation)return
+      await desk.preview(decode(bytes))
+      if(token!==navigation)return
+      status.textContent='预览已生成，可修改描述后再次生成。'
+    }catch(error){
+      if(token!==navigation)return
+      status.classList.add('error')
+      status.textContent=String(error)
+    }finally{
+      if(token!==navigation)status.textContent=''
+      generating=false
+      form.removeAttribute('aria-busy')
+      for(const control of form.querySelectorAll('button,textarea'))control.disabled=false
+    }
+  }
+  el('openGenerator').onclick=async()=>{
+    await desk.select(null)
+    area.focus()
+  }
+}
 async function start(){
   message('正在载入场景',true)
   el('chooseMod').onclick=()=>browse(true).catch(problem)
@@ -121,6 +174,7 @@ async function start(){
   }
   capture=await invoke('capturing')
   if(!capture){
+    generator()
     const text=await invoke('agent_info')
     bindPrompt(el('copyPrompt'),text,copyText)
     bindPrompt(el('copy'),text,copyText)

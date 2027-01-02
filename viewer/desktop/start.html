@@ -1,6 +1,6 @@
 <!--
  [INPUT]: 桌面窗口、用户选定的 MOD 和场景列表
- [OUTPUT]: 本机打开、搜索、复制 Agent 提示词、多标签管理、应用草稿和截图入口
+ [OUTPUT]: 本机打开、搜索、一句话地形预览、复制 Agent 提示词、多标签管理、应用草稿和截图入口
  [POS]: 由构建脚本注入桌面窗口
  [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 -->
@@ -8,6 +8,7 @@
   <div id="tabs" role="tablist" aria-label="已打开的草稿"></div>
   <button id="plus" title="打开场景" aria-label="打开场景">＋</button>
   <div id="saved" role="status"></div>
+  <button id="openGenerator">一句话生成</button>
   <button id="manager">草稿与历史</button>
   <button id="apply" disabled>应用草稿</button>
 </nav>
@@ -27,6 +28,20 @@
     <div class="signature"><svg viewBox="0 0 24 24"><path d="m3 7 9 5 9-5-9-5zM3 12l9 5 9-5M3 17l9 5 9-5"/></svg> OPENBRF STUDIO</div>
     <h1>oh-my-scene</h1>
     <p id="intro">走进场景，查看 Agent 的布置方案。</p>
+    <form id="generator">
+      <label for="mapPrompt">一句话生成地形</label>
+      <textarea id="mapPrompt" rows="2" maxlength="500" required placeholder="小型雪山与河流" aria-describedby="generationHelp"></textarea>
+      <div id="generationExamples" aria-label="地形描述示例">
+        <button type="button">有河流的雪山</button>
+        <button type="button">平坦草原</button>
+        <button type="button">起伏的沙漠</button>
+      </div>
+      <div id="generationActions">
+        <p id="generationHelp">本地生成地形，不含建筑和道路。预览不会写入 MOD。</p>
+        <button id="generateMap" type="submit">生成预览</button>
+      </div>
+      <p id="generationStatus" role="status" aria-live="polite"></p>
+    </form>
     <div id="choose">
       <button id="chooseMod">打开 MOD</button>
       <button id="copyPrompt" title="复制本机程序路径和调用说明，不含 MOD 和场景数据">
@@ -44,6 +59,11 @@
   </div>
   <div id="activity" role="status"></div>
 </section>
+<aside id="generation" hidden aria-label="生成的地形">
+  <div><strong>地形预览</strong><span>只读，未保存到 MOD</span></div>
+  <p id="generationSummary"></p>
+  <button id="copyTerrainCode">复制地形码</button>
+</aside>
 <button id="shoot" hidden title="保存带场景编号和选中坐标的 PNG 截图" aria-label="保存定位截图">
   <svg viewBox="0 0 24 24"><path d="M2 8h5l2-3h6l2 3h5v12H2z"/><circle cx="12" cy="13" r="4"/></svg>截图
 </button>

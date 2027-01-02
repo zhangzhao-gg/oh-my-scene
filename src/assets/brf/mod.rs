@@ -1,6 +1,6 @@
 /*
  * [INPUT]: BRF 二进制流
- * [OUTPUT]: 碰撞体索引、材质、贴图、首帧包围盒与静态几何
+ * [OUTPUT]: 碰撞体索引、材质、贴图、按固定数组切片读取的首帧包围盒与静态几何
  * [POS]: 场景只读资源层，复用 OpenBRF Studio 的 BRF 磁盘坐标
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -45,9 +45,9 @@ fn bounds(bytes: &[u8]) -> Result<Option<Bounds>> {
     }
     let mut min = [f32::INFINITY; 3];
     let mut max = [f32::NEG_INFINITY; 3];
-    for point in bytes.chunks_exact(12) {
-        for (axis, value) in point.chunks_exact(4).enumerate() {
-            let n = f32::from_le_bytes(value.try_into()?);
+    for point in bytes.as_chunks::<12>().0 {
+        for (axis, value) in point.as_chunks::<4>().0.iter().enumerate() {
+            let n = f32::from_le_bytes(*value);
             ensure!(n.is_finite(), "非有限位置");
             min[axis] = min[axis].min(n);
             max[axis] = max[axis].max(n);
@@ -267,8 +267,8 @@ pub fn parse(bytes: &[u8]) -> Result<Bank> {
 }
 
 fn floats(bytes: &[u8], dst: &mut Vec<f32>) -> Result<()> {
-    for part in bytes.chunks_exact(4) {
-        let v = f32::from_le_bytes(part.try_into()?);
+    for part in bytes.as_chunks::<4>().0 {
+        let v = f32::from_le_bytes(*part);
         ensure!(v.is_finite(), "非有限坐标");
         dst.push(v);
     }

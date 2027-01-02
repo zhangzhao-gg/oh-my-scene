@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 最终寻路网格、入口号和通行尺寸
- * [OUTPUT]: 可达入口、经过面、断开的区域与瓶颈统计
+ * [OUTPUT]: 含植被变体碰撞的可达入口、经过面、断开区域与瓶颈统计
  * [POS]: 离线拓扑与可选碰撞采样，不能替代游戏 AI
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -58,7 +58,8 @@ pub fn validate(s: &Scene, v: &Value, world: Option<&World>) -> Result<Value> {
             } else if w
                 .project
                 .definition(o.kind, &o.name)
-                .is_none_or(|d| !matches!(d.collision.as_str(), "0" | "none" | ""))
+                .and_then(|d| d.collision(o))
+                .is_none_or(|key| !matches!(key, "0" | "none" | ""))
             {
                 missing.push(i)
             }

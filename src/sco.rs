@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 战团 SCO 二进制及旧版只含入口的无头记录
- * [OUTPUT]: 对象、寻路网格、地表高差与笔刷、原始涂层、可选 BRUS 尾块、段位置与三角面采样
+ * [OUTPUT]: 对象、寻路网格、固定浮点数组读取的地表高差与笔刷、原始涂层、可选 BRUS 尾块和三角面采样
  * [POS]: 保留未编辑字节的读取层
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -185,8 +185,8 @@ impl<'a> Reader<'a> {
                 ensure!(edits.elevation.is_empty(), "地表高度层重复");
                 edits.elevation.resize(cells, 0.);
                 self.runs(cells, 4, |i, block| {
-                    for (j, raw) in block.chunks_exact(4).enumerate() {
-                        let delta = f32::from_le_bytes(raw.try_into()?);
+                    for (j, raw) in block.as_chunks::<4>().0.iter().enumerate() {
+                        let delta = f32::from_le_bytes(*raw);
                         ensure!(delta.is_finite() && delta.abs() <= 100_000., "地形高差无效");
                         edits.elevation[i + j] = delta;
                     }

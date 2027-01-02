@@ -1,6 +1,6 @@
 /*
  * [INPUT]: assets 只读资源索引、项目、场景和可选的本体目录
- * [OUTPUT]: 复用目录索引、支持草稿场景声明的场景快照 World、本体和水位参数、对象模型、模型采样、落点与复核
+ * [OUTPUT]: 复用 MOD 或独立本体资源索引、支持草稿场景声明的 World、本体和水位参数、对象模型、模型采样、落点与复核
  * [POS]: 查询、预览与布置使用同一份只读坐标和 BRF 索引
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -39,7 +39,13 @@ impl<'a> World<'a> {
         load: bool,
     ) -> Self {
         let land = Landscape::read(&project.sites[&src.name], src, level);
-        let (catalog, issue) = match load.then(|| Catalog::open(&project.root, game)) {
+        let (catalog, issue) = match load.then(|| {
+            if project.root.as_os_str().is_empty() {
+                Catalog::standalone(game.ok_or_else(|| anyhow::anyhow!("独立预览未指定本体目录"))?)
+            } else {
+                Catalog::open(&project.root, game)
+            }
+        }) {
             Some(Ok(c)) => (Some(std::rc::Rc::new(c)), None),
             Some(Err(e)) => (None, Some(format!("无法读取 BRF，部分检查不可用。{e:#}"))),
             None => (None, None),

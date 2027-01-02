@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 临时 MOD 和独立工作目录
- * [OUTPUT]: 重复启动唤醒、工作簿、地形生成、植被表优先级与手工变体、跨文件撤销、空间编辑及版本冲突回归
+ * [OUTPUT]: 重复启动唤醒、工作簿、物品双参数回读、地形生成与高度图、植被表、跨文件撤销、空间编辑及版本冲突回归
  * [POS]: CLI 跨进程测试
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -34,6 +34,97 @@ fn new_tab(f: &Fixture, name: &str) -> String {
         .as_str()
         .unwrap()
         .to_owned()
+}
+
+#[test]
+fn item_launcher_parameters_survive_draft_apply_and_table_reindex() {
+    let f = Fixture::new();
+    let original = f.bytes();
+    let revision = f.query()["revision"].clone();
+    let items = f.0.path().join("item_kinds1.txt");
+    let empty = "itm_empty Empty Empty 0 42";
+    let other = "itm_other Other Other 2 rock 0 tree 1";
+    let launcher = "itm_sniper_crossbow Crossbow Crossbows 1 crossbow 0";
+    fs::write(
+        &items,
+        format!("itemsfile version 3\n3\n{empty}\n{other}\n{launcher}\n"),
+    )
+    .unwrap();
+    assert_eq!(f.query()["revision"], revision);
+    let catalog = f.invoke(&["catalog", "sniper_crossbow"], true);
+    assert_eq!(catalog[0]["kind"], "item");
+    assert_eq!(catalog[0]["index"], 2);
+    assert_eq!(catalog[0]["meshes"], json!(["crossbow"]));
+    for op in [
+        json!({"op":"place","kind":"item","name":"itm_sniper_crossbow","at":[6,4,5],"prop_vars":[6,128]}),
+        json!({"op":"place","kind":"flora","name":"pine","at":[6,4,5],"prop_vars":[6,120]}),
+    ] {
+        f.invoke(
+            &["edit", "scn_test", "--request", &f.request(json!([op]))],
+            false,
+        );
+        assert_eq!(f.bytes(), original);
+    }
+    let id = new_tab(&f, "标枪连射器");
+    let request = f.request(json!([
+        {"op":"place","kind":"item","name":"itm_sniper_crossbow","at":[6,4,5],"prop_vars":[6,120]},
+        {"op":"place","name":"spr_tree","at":[6,4,5],"prop_vars":[6,120]}
+    ]));
+    f.invoke(
+        &[
+            "draft",
+            "save",
+            &id,
+            "--version",
+            "1",
+            "--request",
+            &request,
+        ],
+        true,
+    );
+    let item = f.invoke(&["draft", "inspect", &id, "--kind", "item"], true);
+    assert_eq!(item["objects"][0]["name"], "itm_sniper_crossbow");
+    assert_eq!(item["objects"][0]["number"], 6);
+    assert_eq!(item["objects"][0]["menu"], 120);
+    let stale = f.invoke(&["draft", "apply", &id, "--version", "2"], true);
+    fs::write(
+        &items,
+        format!("itemsfile version 3\n3\n{empty}\n{launcher}\n{other}\n"),
+    )
+    .unwrap();
+    f.invoke(
+        &[
+            "draft",
+            "apply",
+            &id,
+            "--version",
+            "2",
+            "--apply",
+            stale["token"].as_str().unwrap(),
+        ],
+        false,
+    );
+    assert_eq!(f.bytes(), original);
+    let fresh = f.invoke(&["draft", "apply", &id, "--version", "2"], true);
+    f.invoke(
+        &[
+            "draft",
+            "apply",
+            &id,
+            "--version",
+            "2",
+            "--apply",
+            fresh["token"].as_str().unwrap(),
+        ],
+        true,
+    );
+    let actual = f.query();
+    assert_eq!(actual["objects"][3]["kind"], "item");
+    assert_eq!(actual["objects"][3]["index"], 1);
+    for i in [3, 4] {
+        assert_eq!(actual["objects"][i]["number"], 6);
+        assert_eq!(actual["objects"][i]["menu"], 120);
+    }
 }
 #[test]
 fn independent_versions_apply_and_undo() {
@@ -133,6 +224,54 @@ fn terrain_then_placement_and_navigation() {
     let grid = f.invoke(&["mesh", "scn_test", "--terrain"], true);
     close(&grid["heights"][840], 6.);
     assert!(grid["face_count"].as_u64().unwrap() > 1);
+}
+#[test]
+fn heightmap_preview_placement_apply_and_validation() {
+    let f = Fixture::new();
+    f.terrain(3.);
+    let mut base = f.bytes();
+    base.extend(BRUS);
+    fs::write(f.scene(), &base).unwrap();
+    let heights: Vec<f32> = (0..41 * 41).map(|i| 4. + (i % 41) as f32 * 0.125).collect();
+    let map = json!({"op":"terrain.heightmap","grid":[41,41],"step":2,"heights":heights});
+    let id = new_tab(&f, "完整高度图");
+    let req = f.request(json!([
+        {"op":"place","name":"spr_tree","at":{"xy":[40,40],"surface":"ground","anchor":"origin"}},
+        map,
+        {"op":"terrain.raise","center":[40,40],"radius":0.5,"delta":0.5}
+    ]));
+    let saved = f.invoke(
+        &["draft", "save", &id, "--version", "1", "--request", &req],
+        true,
+    );
+    assert_eq!(saved["tab"]["version"], 2);
+    close(&saved["changes"][0]["after"]["position"][2], 7.);
+    let preview = f.invoke(&["mesh", "--tab", &id, "--terrain"], true);
+    let mut expected = heights.clone();
+    expected[840] += 0.5;
+    for (actual, expected) in preview["heights"].as_array().unwrap().iter().zip(&expected) {
+        close(actual, f64::from(*expected));
+    }
+    assert_eq!(preview["heights"].as_array().unwrap().len(), expected.len());
+    assert_eq!(f.bytes(), base);
+    f.apply(&req);
+    assert!(f.bytes().ends_with(BRUS));
+    let actual = f.invoke(&["mesh", "scn_test", "--terrain"], true);
+    assert_eq!(actual["heights"], preview["heights"]);
+    let applied = f.bytes();
+    for (key, value) in [
+        ("grid", json!([41, 40])),
+        ("step", json!(3)),
+        ("heights", json!([4.])),
+        ("heights", json!(vec![100001.; 41 * 41])),
+        ("heights", json!(vec![Value::Null; 41 * 41])),
+        ("unexpected", json!(1)),
+    ] {
+        let mut invalid = map.clone();
+        invalid[key] = value;
+        f.reject(json!([invalid]));
+        assert_eq!(f.bytes(), applied);
+    }
 }
 #[test]
 fn route_topology_and_invalid_inputs() {

@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 用户指定 MOD、本体目录、编译表及 SceneObj
- * [OUTPUT]: 手工与自然植被共用的定义、来源与标记、场景地名、地形码与声明水位、模型匹配状态和内容版本
+ * [OUTPUT]: 道具、物品与含变体碰撞的植被定义、独立物品表身份、场景地名、地形声明、模型匹配和内容版本
  * [POS]: 受限文件读取及名称解析
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -22,8 +22,21 @@ pub struct Def {
     pub name: String,
     pub index: u32,
     pub meshes: Vec<String>,
-    pub collision: String,
+    collision: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    variant_collisions: Vec<Option<String>>,
     pub hidden: bool,
+}
+impl Def {
+    pub fn collision(&self, object: &Object) -> Option<&str> {
+        if self.kind == "flora" {
+            self.variant_collisions
+                .get(object.number as usize)?
+                .as_deref()
+        } else {
+            Some(&self.collision)
+        }
+    }
 }
 #[derive(Serialize, Default, Clone)]
 pub struct Site {
@@ -41,6 +54,7 @@ pub struct Project {
     pub sites: BTreeMap<String, Site>,
     pub defs: Vec<Def>,
     pub digest: String,
+    pub item_digest: String,
     pub flora_source: Option<&'static str>,
     pub flora_issue: Option<String>,
     game: Option<PathBuf>,
@@ -92,6 +106,7 @@ fn prop_definitions(props: &str) -> Result<Vec<Def>> {
             index: defs.len() as u32,
             meshes: vec![f[3].into()],
             collision: f[4].into(),
+            variant_collisions: vec![],
             hidden: f[1].parse::<u64>()? & 0x4000 != 0,
         })
     }
@@ -144,6 +159,11 @@ fn flora_definitions(flora: &str) -> Result<Vec<Def>> {
             .step_by(rows.len() / count)
             .map(|m| m[0].to_owned())
             .collect();
+        let variant_collisions = rows
+            .iter()
+            .step_by(rows.len() / count)
+            .map(|row| row.get(1).map(|name| (*name).to_owned()))
+            .collect();
         defs.push(Def {
             kind: "flora",
             flags: f[1].parse()?,
@@ -151,6 +171,7 @@ fn flora_definitions(flora: &str) -> Result<Vec<Def>> {
             index: i as u32,
             meshes,
             collision: String::new(),
+            variant_collisions,
             hidden: false,
         })
     }
@@ -300,6 +321,30 @@ impl Project {
             root,
             ..Self::default()
         };
+        let item_table = p.root.join("item_kinds1.txt");
+        if item_table.try_exists()? {
+            regular(&item_table)?;
+        }
+        p.defs.extend(
+            crate::assets::item_definitions(&p.root)
+                .into_iter()
+                .map(|item| Def {
+                    kind: "item",
+                    flags: 0,
+                    name: item.name,
+                    index: item.index,
+                    meshes: vec![item.mesh],
+                    collision: "0".into(),
+                    variant_collisions: vec![],
+                    hidden: false,
+                }),
+        );
+        p.item_digest = hash(&[&serde_json::to_vec(
+            &p.defs
+                .iter()
+                .filter(|d| d.kind == "item")
+                .collect::<Vec<_>>(),
+        )?]);
         let flora = p.load_flora()?;
         p.digest = hash(&[txt.as_bytes(), props.as_bytes(), flora.as_bytes()]);
         Ok(p)

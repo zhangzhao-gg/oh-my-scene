@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 包顺序、BRF 贴图标志、DDS 文件索引
- * [OUTPUT]: 模型默认贴图和地表材质的帧索引
+ * [OUTPUT]: 模型默认贴图、地表材质帧索引和显式验收的缺帧引用
  * [POS]: 保留同名文件、缺帧与来源匹配规则
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -93,6 +93,24 @@ impl Images {
             return self.path(id);
         }
         files.resolve(dir, &name).map(PathBuf::as_path)
+    }
+    pub fn missing(&self, files: &Textures, dir: &Path, name: &str) -> Vec<String> {
+        let key = key(name);
+        if let Some(&id) = self.sequences.get(&key) {
+            let image = &self.rows[id];
+            return image
+                .frames
+                .iter()
+                .enumerate()
+                .filter(|(_, frame)| frame.is_none())
+                .map(|(i, _)| format!("{}_{}", image.name, i))
+                .collect();
+        }
+        if self.diffuse(files, dir, name).is_none() {
+            vec![name.into()]
+        } else {
+            vec![]
+        }
     }
     pub fn surface(&self, def: &Entry<Material>, slot: usize) -> Option<usize> {
         let name = key(def.record.maps.get(slot)?);

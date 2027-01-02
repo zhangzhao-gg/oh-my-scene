@@ -49,6 +49,8 @@ You need a Warband mod and an AI agent that can run local commands, such as Code
 3. **Review the draft.** Switch between 原场景 (Original) and 草稿 (Draft) from the same camera, or click 漫游 (Walk) to explore. To move a stall, select it, click 截图 (Screenshot) and send the original PNG to your agent. It can read the point you selected.
 4. **Apply the changes.** Click 应用草稿 (Apply draft) and confirm the scene and revision. The app backs up the original before saving. Object and brush edits affect the SCO. Terrain generation updates the scene code in `scenes.txt`. Test movement and scripts in game.
 
+No mod yet? The start screen also offers [one-sentence terrain generation](guide.md#一句话生成地形), for example `有河流的雪山` (a snowy mountain with a river). It runs locally, previews before saving and needs no model service.
+
 ## What to ask your agent
 
 | Task | Example request |
@@ -70,6 +72,8 @@ You need a Warband mod and an AI agent that can run local commands, such as Code
 | Windows | [x64](https://openbrfstudio.okethan.com/downloads/oh-my-scene/oh-my-scene-windows-x64.zip) | Extract the ZIP and run the app. Needs WebView2. |
 | macOS | [Apple silicon](https://openbrfstudio.okethan.com/downloads/oh-my-scene/oh-my-scene-macos-arm64.zip) | Move the app to Applications. Locally signed, without Apple notarization. |
 
+On Linux, [build from source and install for your user](guide.md#linux-用户级安装). The script adds a desktop entry and CLI launcher, and `--desktop` adds a desktop shortcut.
+
 The interface is in Simplified Chinese. The viewer requires WebGL 2. Game and mod files are not included. [SHA-256 checksums](https://openbrfstudio.okethan.com/downloads/oh-my-scene/SHA256SUMS.txt)
 
 The app checks for updates at startup. Your agent reports both versions and the changes, then waits for your approval. Save and quit before installation. The installer keeps a backup of the old version. [Update instructions](guide.md#更新应用) (Chinese)
@@ -86,6 +90,12 @@ oh-my-scene list bridge
 
 The first two commands report the active window and all draft tabs. The third searches scene names. When several agents work in parallel, each should save by draft ID so that switching tabs never redirects an edit.
 
+To set script parameters on a prop or item, add `prop_vars` with `VarNo` and `VarNo2` to `place`. Set `kind=item` for items. The target mod defines their meaning; see the [agent instructions](../agent/SKILL.md).
+
+For NeoGK multiplayer maps, the [NeoGK scene examples](gk-scene-notes.md), [prop parameter reference](gk-prop-reference.md) and [siege checkpoint guide](gk-siege-checkpoints.md) cover teleport floors, siege engines, supply, respawn boats and attacker/defender entry allocation (Chinese).
+
+For a complete map, follow the [production and verification workflow](map-production.md) (Chinese). The source build adds draft route checks, evidence freshness comparison, and explicit building constraints. Test a small playable section in the engine before expanding the map. Keep static reports, deployment records, and in-game results separate, and verify package dependencies before delivery.
+
 [Agent instructions](../agent/SKILL.md) · [CLI examples](guide.md#在-mod-根目录试用) · [Build from source](guide.md#构建与安装) · [Contributing and testing](../AGENTS.md) (Chinese)
 
-**Feedback** · [Open an issue](https://github.com/zhangzhao-gg/oh-my-scene/issues) or contact QQ 1730239726. Include your OS, app version, steps to reproduce and a screenshot with personal paths hidden. You can leave out the mod files.
+**Feedback** · [Open an issue](https://github.com/Oshibuki/oh-my-scene/issues) or contact QQ 1730239726. Include your OS, app version, steps to reproduce and a screenshot with personal paths hidden. You can leave out the mod files.

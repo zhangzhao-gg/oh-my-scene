@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 命令行子命令和本体目录、稳定标签和版本
- * [OUTPUT]: 隔离草稿、草稿取点、对象、历史查询、显式应用和切换标签
+ * [OUTPUT]: 隔离草稿、内容身份、只读静态验收与失效报告、查询和显式应用
  * [POS]: 外部 Agent 的草稿入口，保存不抢焦点
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -15,6 +15,16 @@ pub enum Action {
         name: Option<String>,
         #[arg(long)]
         open: bool,
+    },
+    /// 只读检查完整路线和建筑约束，可复核旧报告是否失效
+    Verify {
+        id: String,
+        #[arg(long)]
+        checks: String,
+        #[arg(long)]
+        out: Option<PathBuf>,
+        #[arg(long)]
+        against: Option<PathBuf>,
     },
     /// 按草稿 ID 读取最终对象，参数与 inspect 相同
     Inspect(crate::Filter),
@@ -106,11 +116,25 @@ pub fn run(cli: &Cli, action: &Action) -> Result<Value> {
             }
             Ok(tab)
         }
+        Verify {
+            id,
+            checks,
+            out,
+            against,
+        } => crate::verification::run(book.tab(id)?, checks, against.as_deref(), out.as_deref()),
         Inspect(f) => {
             let t = book.tab(&f.scene)?;
             let (p, s, ids) = t.resolved()?;
             let mut info = crate::inspect_source(&p, &s, f, t.level)?;
             info["draft_version"] = json!(t.version);
+            info["content_identity"] = json!(crate::verification::content(
+                &p,
+                &s,
+                &s.data,
+                &p.sites[&s.name],
+                t.level
+            )?);
+            info["draft_identity"] = json!(crate::verification::draft(t)?);
             for o in info["objects"].as_array_mut().unwrap() {
                 let i = o["id"].as_u64().unwrap() as usize;
                 o["original_id"] = json!(ids[i]);
@@ -129,6 +153,14 @@ pub fn run(cli: &Cli, action: &Action) -> Result<Value> {
             let world = World::read(&p, &s, t.game.as_deref(), t.level, model.is_some());
             let mut info = crate::probe(&world, x.zip(*y), points.clone(), *model)?;
             info["draft_version"] = json!(t.version);
+            info["content_identity"] = json!(crate::verification::content(
+                &p,
+                &s,
+                &s.data,
+                &p.sites[&s.name],
+                t.level
+            )?);
+            info["draft_identity"] = json!(crate::verification::draft(t)?);
             Ok(info)
         }
         Show { id, at } => book.tab(id)?.show(*at),

@@ -9,6 +9,7 @@ mod obstacles;
 mod rebuild;
 mod route;
 mod terrain;
+pub(crate) mod walk;
 use crate::{
     layout::World,
     project::Snapshot,

@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 桌面启动页、场景选择和载入状态
- * [OUTPUT]: 提示词与复制反馈、深色原生窗口导航和地形等高线背景
+ * [OUTPUT]: 一句话地形表单、只读生成摘要、提示词与复制反馈、深色原生窗口导航和地形等高线背景
  * [POS]: 桌面专用样式，沿用三维视口色板
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -10,11 +10,25 @@ body{user-select:none;-webkit-user-select:none}
 #ridge{position:absolute;inset:0;overflow:hidden;pointer-events:none;mask-image:linear-gradient(90deg,transparent 15%,#000 82%)}
 #ridge svg{height:100%;width:100%;color:#deaa73;stroke-width:.86;opacity:.54}
 #welcome,#picker{position:relative}
+#welcome{min-width:0;flex:1}
 .signature{display:flex;align-items:center;color:var(--amber);font:600 12px ui-monospace,Menlo,monospace;letter-spacing:2px;gap:10px}
 .signature svg{width:22px;height:22px}
 #launch h1{font-size:clamp(42px,5.5vw,88px);letter-spacing:-.065em;line-height:1.08;margin:20px 0 17px}
 #intro{font-size:16px;color:#c9d0d6}
-#choose{margin:36px 0 13px;display:flex;gap:12px}
+#generator{margin-top:24px;max-width:560px}
+#generator label{font-size:15px;font-weight:600;justify-content:flex-start;padding:0;margin-bottom:8px}
+#mapPrompt{display:block;width:100%;height:78px;min-height:72px;max-height:145px;resize:vertical;background:#11171deb;border-color:#ffffff44;font-size:14px;cursor:text}
+#mapPrompt::placeholder{color:#a2abb4}
+#generationExamples{display:flex;gap:4px;flex-wrap:wrap;margin-top:7px}
+#generationExamples button{height:27px;padding:0 8px;font-size:12px;color:#d7c1a7;background:#ffffff08}
+#generationActions{display:flex;align-items:center;gap:14px;margin-top:12px}
+#generationHelp{margin:0;flex:1;font-size:12px}
+#generateMap{flex:none;background:var(--amber);color:#251908;font-weight:650;padding:0 18px;height:39px}
+#generateMap:hover{background:#ffd2a0}
+#generator :disabled{opacity:.55;cursor:wait}
+#generationStatus{min-height:20px;margin-top:7px;color:#ffc176;overflow-wrap:anywhere}
+#generationStatus.error{color:#ffb695}
+#choose{margin:20px 0 13px;display:flex;gap:12px;flex-wrap:wrap}
 #choose button{padding:0 20px;height:43px;font-size:14px;border:1px solid #ffffff33}
 #chooseMod{background:var(--amber);color:#251908;font-weight:600}
 #chooseMod:hover{background:#ffd2a0}
@@ -40,5 +54,12 @@ body{user-select:none;-webkit-user-select:none}
 #launch.busy #activity{top:48%;left:50%;transform:translateX(-50%);border-radius:9px;background:#11161bdd;padding:14px 22px;color:var(--amber)}
 #shoot,#switchScene{color:#e5e5e5}
 #switchScene{font-size:12px;border:1px solid var(--line);height:28px}
+#generation{position:fixed;z-index:2;top:calc(var(--head) + 12px);left:18px;max-width:min(500px,calc(100vw - 36px));padding:12px 15px;background:#17191bf0;border:1px solid var(--line);border-radius:9px;box-shadow:var(--shadow)}
+#generation>div{display:flex;gap:18px;align-items:center;flex-wrap:wrap}
+#generation strong{font-size:14px;color:var(--amber)}
+#generation span{font-size:12px;color:#c4cbd0}
+#generationSummary{margin:6px 0;max-width:65ch;overflow-wrap:anywhere}
+#copyTerrainCode{height:28px;margin-left:-8px;font-size:12px;color:var(--amber)}
+@media(max-height:760px){#launch{overflow-y:auto;align-items:flex-start;padding-top:35px;padding-bottom:45px}#launch h1{font-size:48px;margin-top:12px}#generator{margin-top:16px}}
 @media(max-width:1130px){.identity strong{display:none}#scene{border:none;padding:0;margin:0}.actions{gap:3px}.actions button{padding:0 8px}}
 @media(max-width:1020px){#check span{display:none}#check.notice-dot svg{display:block}}
